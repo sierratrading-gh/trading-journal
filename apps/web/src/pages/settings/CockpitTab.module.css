@@ -1,0 +1,73 @@
+/* Cockpit settings: session config + tilt-rule list. `.input` is a global primitive,
+   so the inline threshold width override targets it via :global(). */
+.ai-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.rule-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  min-width: 18rem;
+}
+
+/* The revenge rule carries three thresholds, so this wraps rather than overflowing
+   its card on narrow viewports. */
+.rule-config {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.rule-config-off {
+  opacity: 0.45;
+}
+
+.rule-input {
+  max-width: 5rem;
+}
+
+/* If-then implementation intentions manager. */
+.if-then-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.if-then-text {
+  flex: 1;
+}
+.if-then-inactive {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.if-then-add {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+.if-then-add .input {
+  flex: 1;
+}
+.if-then-add select.input {
+  flex: 0 0 auto;
+  min-width: 11rem;
+}

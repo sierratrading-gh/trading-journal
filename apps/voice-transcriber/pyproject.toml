@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-transcriber"
+version = "0.3.0"
+description = "Trading-journal local voice sidecar: speech-to-text via NVIDIA Parakeet TDT 0.6B v3 (onnx-asr) + text-to-speech via Kokoro-82M v1.0 (kokoro-onnx)."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = { text = "Apache-2.0 WITH Commons-Clause (see ../../LICENSE)" }
+authors = [{ name = "Trading Journal" }]
+# Both STT (onnx-asr) and TTS (kokoro-onnx) run locally through ONNX Runtime
+# (CPU by default, optional CUDA via onnxruntime-gpu). System ffmpeg is used
+# to convert uploaded browser audio (webm/ogg/m4a/mp3) to 16 kHz mono WAV.
+dependencies = [
+    "onnx-asr[cpu,hub]>=0.13",
+    "kokoro-onnx>=0.6",
+    "numpy>=2.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.0"]
+
+[project.scripts]
+voice-transcriber = "transcriber.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/transcriber"]

@@ -1,0 +1,21 @@
+/* Trade detail: a vertical stack with a full-width header above the shared
+   two-column .detail-layout (a global primitive). */
+.trade-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.trade-detail > * {
+  min-width: 0;
+}
+.trade-detail-header {
+  margin-bottom: 0;
+  flex-wrap: wrap;
+}
+/* Let the chart toolbar (interval + window toggle) wrap under the title on narrow
+   screens instead of forcing the card wider than the viewport. `.card-header` is a
+   global primitive, hence :global(). */
+.trade-detail-chart :global(.card-header) {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}

@@ -1,0 +1,51 @@
+/*
+ * Base layer: CSS reset + bare element defaults + globally-shared keyframes.
+ * No class selectors live here — those are in primitives.css (design system)
+ * or co-located *.module.css files. Imported once via theme/index.css.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height);
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+  transition: background var(--transition), color var(--transition);
+}
+
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Shared spin animation: used by the global .spinner and the voice-note module.
+   Kept global (not in a module) so module-scoped `animation: spin` rules resolve. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

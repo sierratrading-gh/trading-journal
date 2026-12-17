@@ -1,0 +1,17 @@
+/* Reports: followed-vs-broken rule-edge tables per playbook. */
+.playbook + .playbook {
+  margin-top: var(--space-4);
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  margin: 0 0 var(--space-2);
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}

@@ -1,0 +1,74 @@
+.acct {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.acct-locked {
+  border-color: var(--color-danger, var(--color-border));
+  opacity: 0.75;
+}
+.acct-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.acct-id {
+  font-weight: 600;
+}
+.acct-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+/* Peak row: a labelled figure that sits under the realized P/L it stacks on. */
+.peak {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs, 0.7rem);
+}
+.peak-label {
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.peak-value {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.buffer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.buffer-track {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.buffer-fill {
+  height: 100%;
+  background: var(--color-chart-up, var(--color-accent));
+  transition: width 0.3s ease;
+}
+/* Buffer nearly spent → warn in red. */
+.buffer-fill-low {
+  background: var(--color-danger);
+}
+.buffer-label {
+  font-size: var(--font-size-xs, 0.7rem);
+  color: var(--color-text-muted);
+}
+/* Multi-account layouts (the Calendar day view) flow into columns; a narrow rail
+   (the Cockpit) falls back to a single stacked column on its own. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-2);
+}

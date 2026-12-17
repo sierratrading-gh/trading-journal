@@ -1,0 +1,65 @@
+/* Instrument specs editor + canonical symbol alias review cards. `.input`/`.spacer` are
+   global primitives, so descendant rules targeting them use :global(). */
+
+/* Point value, tick size and currency hold short values — keep their inputs tight
+   (roughly half their natural width) and let the description column take the slack. */
+.instrument-specs td :global(.input) {
+  width: 7rem;
+}
+.instrument-specs td.instrument-desc :global(.input) {
+  width: 100%;
+  min-width: 12rem;
+}
+.instrument-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+/* Match the tight column inputs above: short fields sized to their placeholders,
+   description grows to fill the row. */
+.instrument-add :global(.input) {
+  width: 8rem;
+}
+.instrument-add .instrument-add-symbol {
+  width: 9rem;
+}
+.instrument-add .instrument-add-desc {
+  width: auto;
+  flex: 1 1 14rem;
+}
+.instrument-row-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+/* Symbol alias review rows */
+.symbol-group {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.symbol-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.symbol-alias-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.symbol-alias-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.symbol-alias-row :global(.spacer) {
+  flex: 1 1 auto;
+}
+.symbol-alias-raw {
+  font-family: var(--font-mono, monospace);
+}

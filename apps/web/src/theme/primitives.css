@@ -1,0 +1,707 @@
+/*
+ * Design-system primitives: classes reused across 2+ components (buttons,
+ * inputs, cards, tables, badges, stats, dropdowns, chart frames, markdown…).
+ * These are intentionally global and bounded — feature-specific styles live in
+ * co-located *.module.css files, so this file should NOT grow with new screens.
+ */
+
+/* ---------- Buttons & controls ---------- */
+.btn {
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+.btn:hover {
+  background: var(--color-surface-sunken);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+.btn-primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+.btn-primary:hover {
+  background: var(--color-primary-hover);
+}
+.btn-danger {
+  color: var(--color-danger);
+  border-color: var(--color-border-strong);
+}
+.btn-danger:hover {
+  background: var(--color-pnl-negative-bg);
+}
+.btn-sm {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+select.input,
+input.input,
+textarea.input {
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  line-height: var(--line-height);
+}
+/* Textareas auto-grow with their content (see AutoTextarea), so manual resizing
+   would just be undone on the next keystroke. */
+textarea.input {
+  resize: none;
+}
+select.input:focus-visible,
+input.input:focus-visible,
+textarea.input:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+.input.invalid {
+  border-color: var(--color-danger);
+}
+
+.segmented {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.field > .segmented,
+.stack > .segmented {
+  align-self: flex-start;
+}
+.segmented button {
+  appearance: none;
+  border: none;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.segmented button:hover:not(.active) {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+.segmented button + button {
+  border-left: 1px solid var(--color-border);
+}
+.segmented button.active {
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  font-weight: 500;
+}
+
+/* Color-swatch input (tag colors in settings, chart colors in preferences). */
+.tag-color {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+/* ---------- Cards & sections ---------- */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.card-header h2 {
+  font-size: var(--font-size-md);
+}
+.card-header .spacer {
+  flex: 1;
+}
+.card-body {
+  padding: var(--space-4);
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.page-header h1 {
+  font-size: var(--font-size-2xl);
+}
+.muted {
+  color: var(--color-text-muted);
+}
+.subtle {
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-sm);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.toolbar .spacer {
+  flex: 1;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.field > label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.field > p.subtle,
+.stack > p.subtle {
+  margin: 0;
+}
+.stack > hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+.field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* ---------- Tables ---------- */
+.table-wrap {
+  overflow-x: auto;
+}
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-md);
+}
+table.data th,
+table.data td {
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  white-space: nowrap;
+}
+table.data thead th {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--color-border);
+  cursor: default;
+}
+table.data thead th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+table.data thead th.sortable:hover {
+  color: var(--color-text);
+}
+table.data tbody tr {
+  border-bottom: 1px solid var(--color-border);
+}
+table.data tbody tr.clickable {
+  cursor: pointer;
+}
+table.data tbody tr.clickable:hover {
+  background: var(--color-surface-sunken);
+}
+table.data td.num,
+table.data th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+/* Secondary note inside a cell (e.g. a fetch error under a status badge). */
+.cell-note {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+/* ---------- Semantic value styling ---------- */
+.pnl-positive {
+  color: var(--color-pnl-positive);
+}
+.pnl-negative {
+  color: var(--color-pnl-negative);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+}
+.badge-long {
+  color: var(--color-long);
+  background: var(--color-pnl-positive-bg);
+  border-color: transparent;
+}
+.badge-short {
+  color: var(--color-short);
+  background: var(--color-pnl-negative-bg);
+  border-color: transparent;
+}
+.badge-status {
+  color: var(--color-text-muted);
+  background: var(--color-surface-sunken);
+  border-color: transparent;
+}
+.badge-live {
+  color: var(--color-long);
+  background: var(--color-pnl-positive-bg);
+  border-color: transparent;
+}
+.badge-success {
+  color: var(--color-success);
+}
+.badge-warning {
+  color: var(--color-warning);
+}
+.badge-danger {
+  color: var(--color-danger);
+}
+.callout-warning {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border));
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  margin: 0;
+}
+
+/* ---------- Stats grid ---------- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-md);
+}
+.stat .label {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.stat .value {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Chart frames (shared by trade/day/report charts) ---------- */
+.chart-container {
+  position: relative;
+  width: 100%;
+  height: 420px;
+}
+.chart-attribution {
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-subtle);
+  z-index: 2;
+  pointer-events: none;
+}
+.chart-attribution a {
+  color: inherit;
+  text-decoration: none;
+  pointer-events: auto;
+}
+.chart-attribution a:hover {
+  text-decoration: underline;
+}
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 420px;
+  color: var(--color-text-muted);
+  text-align: center;
+  padding: var(--space-5);
+}
+.pnl-curve-container {
+  width: 100%;
+  height: 200px;
+}
+.report-dd-container {
+  width: 100%;
+  height: 120px;
+}
+
+/* ---------- Two-column detail layout (trade detail, calendar day, reports) ----------
+   A main content column with a right-hand sidebar (AI analysis + day journaling).
+   Mobile-first: the side column is first in the DOM so it stacks on top on narrow
+   screens; on wide screens the grid re-places it into the right column. */
+.detail-layout {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+.detail-main,
+.detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* Let wide children (tables, charts) scroll inside their own box instead of
+   stretching the column past the viewport. */
+.detail-main > *,
+.detail-side > * {
+  min-width: 0;
+}
+@media (min-width: 1024px) {
+  .detail-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+  }
+  /* Place both columns in row 1 explicitly so DOM order can stay side-first (for
+     mobile stacking) while the side still renders on the right here. */
+  .detail-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .detail-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* ---------- Dropdowns (multi-account combobox + single-select), built on Downshift ---------- */
+.multiselect,
+.selectmenu {
+  position: relative;
+}
+.multiselect-toggle,
+.selectmenu-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  cursor: pointer;
+  text-align: left;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+}
+.multiselect-toggle {
+  min-width: 12rem;
+}
+.selectmenu-toggle {
+  min-width: 7rem;
+}
+.selectmenu-toggle-sm {
+  min-width: 4.5rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.multiselect-toggle:hover,
+.selectmenu-toggle:hover {
+  background: var(--color-surface-sunken);
+}
+.multiselect-toggle:focus-visible,
+.selectmenu-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+.multiselect-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 16rem;
+  max-width: 24rem;
+  padding: var(--space-2);
+}
+.multiselect-search {
+  width: 100%;
+  margin-bottom: var(--space-2);
+}
+.multiselect-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.multiselect-list {
+  max-height: 16rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.multiselect-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.multiselect-row:hover,
+.multiselect-row.highlighted {
+  background: var(--color-surface-sunken);
+}
+.multiselect-row input[type='checkbox'] {
+  pointer-events: none;
+}
+.multiselect-empty {
+  padding: var(--space-2);
+}
+.selectmenu-caret {
+  flex-shrink: 0;
+}
+.selectmenu-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  max-height: 18rem;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* `display: flex` above would otherwise override the `hidden` attribute (author
+   rule beats the UA [hidden] rule), leaving an empty card visible when closed. */
+.selectmenu-list[hidden] {
+  display: none;
+}
+.selectmenu-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.selectmenu-option-badge {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+.selectmenu-option:hover,
+.selectmenu-option.highlighted {
+  background: var(--color-surface-sunken);
+}
+.selectmenu-option.selected {
+  font-weight: 600;
+}
+
+/* ---------- Dropzone (CSV import + screenshot upload) ---------- */
+.dropzone {
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.dropzone:hover,
+.dropzone.drag {
+  border-color: var(--color-primary);
+  background: var(--color-surface-sunken);
+}
+
+/* ---------- Feedback: empty/loading states, progress, spinner ---------- */
+.center-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+/* Inline placeholder inside a small card: keep the muted treatment but drop the
+   large full-state padding so it stays compact. */
+.center-state--compact {
+  padding: var(--space-4);
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.progress {
+  height: 4px;
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.progress > div {
+  height: 100%;
+  background: var(--color-primary);
+  transition: width var(--transition);
+}
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+/* ---------- Pagination container ----------
+   The flex/padding/border-top frame is shared by the Pagination component and the
+   inline pager on the Market-data files table; component-specific sub-parts
+   (size/nav/range/page) live in Pagination.module.css. */
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+.pagination .row {
+  gap: var(--space-2);
+}
+
+/* ---------- Reports / analytics (shared headings) ---------- */
+.report-subhead {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.report-streaks {
+  margin-top: var(--space-4);
+}
+
+/* ---------- Markdown (AI analysis + chat output) ---------- */
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+.markdown p {
+  margin: 0 0 var(--space-2);
+  line-height: var(--line-height);
+}
+.markdown ul,
+.markdown ol {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.markdown li {
+  line-height: var(--line-height);
+}
+.markdown strong {
+  font-weight: 600;
+}
+.markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--color-surface-sunken);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+}
+.markdown pre {
+  background: var(--color-surface-sunken);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+.markdown pre code {
+  background: none;
+  padding: 0;
+}
+.markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 var(--space-2);
+}
+.markdown th,
+.markdown td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+.markdown blockquote {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-border-strong);
+  color: var(--color-text-muted);
+}
+.markdown a {
+  color: var(--color-primary);
+}

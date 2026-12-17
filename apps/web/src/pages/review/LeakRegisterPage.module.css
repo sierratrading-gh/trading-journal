@@ -1,0 +1,125 @@
+/* Leak register — the second Review-hub page. */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.head-title {
+  color: var(--color-text-muted);
+}
+.window-nav {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.suggestions {
+  border-left: 4px solid var(--color-warning);
+}
+.suggestion-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.suggestion-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.add-row {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.add-row .input {
+  flex: 1;
+}
+
+/* A small type/category badge (alert type or "Custom"). */
+.type-badge {
+  flex: 0 0 auto;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken, var(--color-border));
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.leak-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.leak-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.title-input {
+  flex: 1;
+  font-weight: 600;
+}
+.delete-btn {
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.delete-btn:hover {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+}
+
+.leak-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.cost {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Status pills — neutral → amber (in progress) → green (fixed) → red (recurred). */
+.status-pill {
+  flex: 0 0 auto;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.status-open {
+  color: var(--color-text-muted);
+}
+.status-correcting {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+.status-fixed {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+.status-reopened {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}

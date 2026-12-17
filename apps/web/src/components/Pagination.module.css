@@ -1,0 +1,20 @@
+/* The .pagination container frame is a global primitive (theme/primitives.css),
+   shared with the Market-data files pager. These are the component-specific parts. */
+.pagination-size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pagination-size :global(.input) {
+  width: auto;
+}
+.pagination-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pagination-range,
+.pagination-page {
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}

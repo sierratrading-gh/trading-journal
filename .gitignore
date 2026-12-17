@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Env / secrets — real credentials never land in version control
+.env
+.env.*
+!.env.example
+
+# Market data: large, re-fetchable Parquet output written by the Python fetcher.
+# Anchored with a leading slash so it does NOT also match the tracked TS source
+# at apps/api/src/market-data/. (A bare `market-data/` matches at any depth.)
+# Belt-and-suspenders: ignore any stray .parquet wherever it lands.
+/market-data/
+/apps/api/market-data/
+*.parquet
+
+# Local data dir: archived original import CSVs + uploaded trade screenshots.
+# Record-keeping / user content, never committed (configurable via *_DIR env vars).
+/data/
+/apps/api/data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Logs / runtime
+*.log
+logs/
+.DS_Store
+
+# Editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Claude Code / local agent config
+.claude/
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Prisma
+apps/api/prisma/*.db

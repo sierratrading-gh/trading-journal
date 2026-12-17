@@ -1,0 +1,55 @@
+/* Trade reconciliation: open-position worklist + per-trade drift diagnosis. */
+.selected-row {
+  background: var(--color-surface-sunken);
+}
+
+.section-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.manual-section {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* A candidate group whose net does not oppose the open position — shown but de-emphasized. */
+.non-offsetting {
+  opacity: 0.6;
+}
+
+.projected {
+  font-weight: 600;
+}
+.projected-flat {
+  color: var(--color-success);
+}
+
+.warn {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--color-warning);
+}
+
+/* Intro: the normal debugging process, as a numbered list. */
+.process-list {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text-muted);
+}
+
+/* Danger zone: destructive purge-from-cutoff card. */
+.danger-card {
+  border-left: 3px solid var(--color-danger);
+}
+
+.preview-box {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}

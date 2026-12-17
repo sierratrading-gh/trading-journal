@@ -1,0 +1,189 @@
+/* Product tour spotlight backdrop + floating instruction card.
+   z-index layering: backdrop 500, popover 510 (above page UI/lightboxes at 30-100,
+   strictly below OnboardingWizard at 1000). */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  pointer-events: auto;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scrim {
+  fill: rgba(10, 14, 22, 0.58);
+}
+
+.ring {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}
+
+.popover {
+  z-index: 510;
+  width: min(360px, calc(100vw - 24px));
+  padding: var(--space-4);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.centered {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.stepBadge {
+  flex: none;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  margin-top: 2px;
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-text);
+}
+
+.closeBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.closeBtn:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.closeBtn:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.body {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+  color: var(--color-text-muted);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.footerLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.footerRight {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.textBtn {
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition);
+}
+
+.textBtn:hover {
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+}
+
+.textBtn:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+/* Arrow diamond positioned by Floating UI arrow middleware. */
+.arrow {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border-strong);
+  transform: rotate(45deg);
+}
+
+.popover[data-side='top'] .arrow {
+  bottom: -6px;
+  border-top: none;
+  border-left: none;
+}
+
+.popover[data-side='bottom'] .arrow {
+  top: -6px;
+  border-bottom: none;
+  border-right: none;
+}
+
+.popover[data-side='left'] .arrow {
+  right: -6px;
+  border-bottom: none;
+  border-left: none;
+}
+
+.popover[data-side='right'] .arrow {
+  left: -6px;
+  border-top: none;
+  border-right: none;
+}

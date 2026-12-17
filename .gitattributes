@@ -1,0 +1,4 @@
+# Shell scripts must stay LF — they run inside Linux containers. Git-for-Windows
+# would otherwise check them out CRLF, breaking the Docker entrypoint
+# ("exec format error" / "no such file or directory").
+*.sh text eol=lf

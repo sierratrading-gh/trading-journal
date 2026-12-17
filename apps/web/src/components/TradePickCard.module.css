@@ -1,0 +1,96 @@
+/* Close-wizard best/worst trade picker card: a selectable summary row that expands into
+   the trade's annotated chart. The collapsed shape deliberately matches the plain picker
+   rows it replaced, so the wizard step reads the same at a glance. */
+.card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.card:hover {
+  border-color: var(--color-text-muted);
+}
+/* Selected accents: gold for the trade of the day, red for the one to learn from — the
+   two pickers must never be mistaken for each other mid-wizard. */
+.card-on-best {
+  border-color: var(--color-warning, #f59e0b);
+}
+.card-on-best .pick {
+  color: var(--color-warning, #f59e0b);
+}
+.card-on-worst {
+  border-color: var(--color-danger);
+}
+.card-on-worst .pick {
+  color: var(--color-danger);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-2);
+}
+/* The nomination control fills the row so the whole summary is one big click target. */
+.pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: none;
+  color: var(--color-text);
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+}
+.expand,
+.open {
+  flex: 0 0 auto;
+}
+.open {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hint {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+/* The figures the ranking sorts on, under the summary so the order is explainable. */
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.chart {
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-2);
+}
+/* Shorter than the detail page's 420px frame — this is a glance inside a wizard step,
+   not the main event, and the footer buttons must stay reachable without scrolling. */
+.chart :global(.chart-container) {
+  height: 260px;
+}
+.chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 160px;
+  color: var(--color-text-muted);
+  text-align: center;
+  padding: var(--space-4);
+}

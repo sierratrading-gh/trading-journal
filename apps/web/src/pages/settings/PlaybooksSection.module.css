@@ -1,0 +1,103 @@
+/* Settings → Journaling: the Playbooks (setups + rules) manager. */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.playbook {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.playbook.archived {
+  opacity: 0.6;
+}
+
+.pbHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pbName {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--color-text);
+  font-weight: 600;
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+.pbName:hover {
+  text-decoration: underline;
+}
+.count {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+.ruleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ruleLabel {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--color-text);
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+.ruleLabel:hover {
+  text-decoration: underline;
+}
+.autoSelect {
+  max-width: 180px;
+}
+
+.addRule,
+.addPlaybook {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.addRule :global(.input),
+.addPlaybook :global(.input) {
+  flex: 1;
+  min-width: 140px;
+}
+
+.suggestions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+.suggestChip {
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-xs);
+}
+.suggestChip:hover {
+  color: var(--color-text);
+  border-style: solid;
+}

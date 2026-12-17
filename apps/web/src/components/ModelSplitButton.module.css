@@ -1,0 +1,20 @@
+/* Split button: primary Analyze action + a caret that opens the model list. */
+.split-button {
+  position: relative;
+  display: inline-flex;
+}
+.split-button-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split-button-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid var(--color-primary-hover);
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
+}
+.split-button-menu {
+  left: auto;
+  right: 0;
+}

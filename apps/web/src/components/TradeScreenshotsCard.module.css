@@ -1,0 +1,69 @@
+.screenshot-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+.screenshot-dropzone.over {
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -6px;
+  background: var(--color-surface-sunken);
+}
+.screenshot-drophint {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  text-align: center;
+}
+.screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-3);
+}
+.screenshot {
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.screenshot-thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: var(--color-surface-sunken);
+  cursor: zoom-in;
+}
+.screenshot-thumb img {
+  display: block;
+  width: 100%;
+  height: 130px;
+  object-fit: cover;
+}
+.screenshot figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.screenshot-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(0, 0, 0, 0.8);
+  cursor: zoom-out;
+}
+.lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-md);
+  cursor: default;
+}

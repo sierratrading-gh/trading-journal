@@ -1,0 +1,40 @@
+/* Planned / Unplanned segmented toggle — a two-button group with a third, implicit
+   state: neither pressed means "not judged yet". Clicking the active half clears it. */
+.group {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.seg {
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.2;
+}
+.seg + .seg {
+  border-left: 1px solid var(--color-border);
+}
+/* :not(.onPlanned):not(.onUnplanned) keeps hover from out-specifying the active
+   state — otherwise the pressed half goes grey while the cursor rests on it. */
+.seg:hover:not(:disabled):not(.onPlanned):not(.onUnplanned) {
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+}
+.seg:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.seg.onPlanned {
+  background: var(--color-success);
+  color: var(--color-bg);
+}
+.seg.onUnplanned {
+  background: var(--color-danger);
+  color: var(--color-bg);
+}

@@ -1,0 +1,68 @@
+/* Import wizard: confirm mapping + timezone before import. The idle dropzone uses
+   the global .dropzone primitive; these are the configure-step styles. */
+.import-config {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  background: var(--color-surface-sunken);
+}
+.config-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.config-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.hint {
+  font-size: 0.85em;
+  color: var(--color-text-subtle);
+}
+details.advanced > summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+details.advanced[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+/* Account selection */
+.import-accounts-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.import-accounts-head :global(.spacer) {
+  flex: 1 1 auto;
+}
+.import-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  background: var(--color-surface);
+}
+.import-account-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.import-account-row:hover {
+  background: var(--color-surface-sunken);
+}
+.import-account-id {
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+}

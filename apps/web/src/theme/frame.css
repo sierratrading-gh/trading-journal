@@ -1,0 +1,164 @@
+/*
+ * App frame: the top-level chrome (header + nav + main) and the settings
+ * sub-frame (sidebar nav + content). These are app-structural, single-instance,
+ * and rely on react-router's literal `.active` class on <NavLink>, so they stay
+ * global rather than becoming component modules.
+ */
+
+/* ---------- Layout ---------- */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.app-brand {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-weight: 700;
+  font-size: var(--font-size-lg);
+}
+.app-brand .tag {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-subtle);
+  font-weight: 500;
+}
+.app-nav {
+  display: flex;
+  gap: var(--space-1);
+}
+.app-nav a {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+.app-nav a:hover {
+  background: var(--color-surface-sunken);
+  text-decoration: none;
+}
+.app-nav a.active {
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+}
+.app-header .spacer {
+  flex: 1;
+}
+/* Hamburger toggle is mobile-only — hidden until the nav collapses below. */
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.app-main {
+  flex: 1;
+  padding: var(--space-5);
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+/* Wide views (trade detail) run full-bleed until a much larger max width. */
+.app-main--wide {
+  max-width: 1800px;
+}
+
+/* On mobile the top nav would overflow, so it collapses into a dropdown
+   panel revealed by the hamburger toggle (.nav-toggle). */
+@media (max-width: 768px) {
+  .app-header {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+  .app-brand {
+    font-size: var(--font-size-md);
+  }
+  .nav-toggle {
+    display: inline-flex;
+  }
+  .app-nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+    box-shadow: var(--shadow-md);
+  }
+  .app-nav--open {
+    display: flex;
+  }
+  .app-nav a {
+    padding: var(--space-3);
+  }
+}
+
+/* ---------- Settings ---------- */
+.settings-shell {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  position: sticky;
+  top: var(--space-4);
+}
+.settings-nav a {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: var(--font-size-sm);
+}
+.settings-nav a:hover {
+  background: var(--color-surface-sunken);
+  text-decoration: none;
+}
+.settings-nav a.active {
+  color: var(--color-text);
+  background: var(--color-surface-sunken);
+}
+/* min-width:0 lets wide data tables inside a tab scroll instead of stretching the grid. */
+.settings-content {
+  min-width: 0;
+}
+/* Side-by-side small cards (e.g. Appearance + Voice) that collapse to one column. */
+.settings-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 768px) {
+  .settings-shell {
+    grid-template-columns: 1fr;
+  }
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--color-border);
+    padding-bottom: var(--space-2);
+  }
+  .settings-nav a {
+    white-space: nowrap;
+  }
+}

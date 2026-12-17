@@ -1,0 +1,10 @@
+/*
+ * Global stylesheet barrel — the only non-module CSS the app imports (from
+ * main.tsx). Order matters: tokens define the vars everything else references,
+ * then the reset/base, then the shared design-system primitives. Feature styles
+ * live in co-located *.module.css files, not here.
+ */
+@import "./tokens.css";
+@import "./base.css";
+@import "./frame.css";
+@import "./primitives.css";

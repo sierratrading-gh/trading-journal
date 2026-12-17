@@ -1,0 +1,27 @@
+# Keep host-specific and regenerated files out of the build context/image.
+
+# Regenerated inside the image by `npm ci` / `npm run build` / `pip install`.
+**/node_modules
+**/dist
+**/.venv
+apps/voice-transcriber/.venv
+
+# Secrets & host-specific config. Provided at runtime via compose `env_file`,
+# never baked into an image layer. (.env.example is kept — it has no secrets.)
+.env
+.env.*
+!.env.example
+
+# User data — lives in named volumes, never in the image.
+data
+market-data
+apps/api/data
+apps/api/market-data
+
+# VCS, editor/agent, OS cruft.
+.git
+.gitignore
+.claude
+*.log
+.DS_Store
+**/.DS_Store

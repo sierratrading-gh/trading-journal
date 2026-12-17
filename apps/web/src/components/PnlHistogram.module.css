@@ -1,0 +1,41 @@
+/* P/L distribution: vertical count bars bucketed around zero */
+.histogram {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.histogram-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 160px;
+}
+.histogram-bar-wrap {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.histogram-bar {
+  width: 100%;
+  min-height: 1px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-chart-grid);
+}
+.histogram-bar.pos {
+  background: var(--color-pnl-positive);
+}
+.histogram-bar.neg {
+  background: var(--color-pnl-negative);
+}
+.histogram-axis {
+  display: flex;
+  justify-content: space-between;
+  position: relative;
+}
+/* The zero mark is positioned at break-even's true fraction (set inline), so it tracks
+   the asymmetric range instead of sitting at a fixed centre. */
+.histogram-axis-zero {
+  position: absolute;
+  transform: translateX(-50%);
+}

@@ -1,0 +1,79 @@
+/* The "ⓘ" trigger + its floating explanation bubble (see InfoTip.tsx). */
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-text-subtle);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-style: italic;
+  font-family: Georgia, 'Times New Roman', serif;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+  transition: color var(--transition), border-color var(--transition);
+}
+.trigger:hover,
+.trigger[data-open] {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.trigger:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.bubble {
+  /* Above every in-page layer (tag pickers at 30, screenshot lightbox at 50/60). */
+  z-index: 100;
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-muted);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+/* A rotated square tucked under the bubble edge, positioned by the arrow middleware. */
+.arrow {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border-strong);
+  transform: rotate(45deg);
+}
+.bubble[data-side='top'] .arrow {
+  bottom: -5px;
+  border-top: none;
+  border-left: none;
+}
+.bubble[data-side='bottom'] .arrow {
+  top: -5px;
+  border-bottom: none;
+  border-right: none;
+}
+.bubble[data-side='left'] .arrow {
+  right: -5px;
+  border-bottom: none;
+  border-left: none;
+}
+.bubble[data-side='right'] .arrow {
+  left: -5px;
+  border-top: none;
+  border-right: none;
+}

@@ -1,0 +1,57 @@
+.readiness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.readiness-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.readiness-item:hover {
+  background: var(--color-surface-sunken);
+}
+.readiness-item input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-success);
+  cursor: pointer;
+}
+.readiness-item.on .readiness-label {
+  color: var(--color-text);
+}
+.readiness-label {
+  line-height: 1.3;
+}
+/* Go / no-go status pill in the card header. */
+.readiness-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.readiness-status .readiness-count {
+  font-weight: 400;
+  opacity: 0.75;
+}
+.readiness-status.go {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+.readiness-status.hold {
+  color: var(--color-warning);
+  border-color: var(--color-warning);
+}

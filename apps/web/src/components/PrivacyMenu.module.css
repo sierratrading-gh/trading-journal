@@ -1,0 +1,26 @@
+/* Privacy menu: a header dropdown (eye toggle) reusing the global .selectmenu list.
+   Right-aligned to the trigger since it sits at the far end of the header. */
+
+/* Center the eye icon in the button (inline SVG would otherwise sit on the text baseline). */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.menu {
+  left: auto;
+  right: 0;
+  min-width: 11rem;
+}
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+}
+/* Reserve the tick column so the label doesn't shift as the option toggles. */
+.check {
+  width: 1rem;
+  flex-shrink: 0;
+  text-align: center;
+}

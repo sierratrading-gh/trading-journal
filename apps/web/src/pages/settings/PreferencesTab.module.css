@@ -1,0 +1,20 @@
+.chart-colors-grid {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  max-width: 24rem;
+}
+.chart-colors-copy {
+  justify-self: start;
+}
+.chart-colors-head {
+  text-align: center;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.chart-colors-role {
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}

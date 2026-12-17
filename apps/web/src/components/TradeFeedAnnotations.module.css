@@ -1,0 +1,117 @@
+/* Per-trade annotations in the Cockpit live feed: voice/image action bar, an inline
+   image dropzone, a thumbnail strip, and the confirm modal + lightbox overlays.
+   `.btn`/`.card`/`.input`/`.subtle`/`.spacer`/`.row` are global primitives. */
+
+.annotations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.img-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.img-btn-on {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.note-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+/* Inline paste / drop / browse zone (toggled by the image button). */
+.dropzone {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  text-align: center;
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.dropzone.over {
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -4px;
+  background: var(--color-surface-sunken);
+}
+
+/* Thumbnail strip under the tags. */
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.thumb {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-surface-sunken);
+  cursor: zoom-in;
+}
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Confirm-note modal. */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(0, 0, 0, 0.6);
+}
+.modal-card {
+  width: 100%;
+  max-width: 34rem;
+}
+
+/* Screenshot lightbox. */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(0, 0, 0, 0.8);
+  cursor: zoom-out;
+}
+.lightbox-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 100%;
+  max-height: 100%;
+  cursor: default;
+}
+.lightbox-inner img {
+  max-width: 100%;
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+}
+.lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

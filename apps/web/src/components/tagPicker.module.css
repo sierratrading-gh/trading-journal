@@ -1,0 +1,162 @@
+/*
+ * Shared tag picker: applied tags as removable chips + a "+" popover of available
+ * tags. Used by TradeTagsHeader (strategy/emotion tags on a trade) and
+ * DayEmotionsCard (emotion tags per day period).
+ */
+.trade-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* --- Applied chips --- */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+.tag-chip.on {
+  border-color: var(--color-primary);
+  background: var(--color-surface-elevated);
+  color: var(--color-text);
+}
+.tag-chip .tag-dot,
+.tag-add-option .tag-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  flex-shrink: 0;
+}
+.tag-chip-x {
+  margin-left: var(--space-1);
+  color: var(--color-text-subtle);
+}
+
+/* --- "+" add popover --- */
+.tag-add {
+  position: relative;
+}
+.tag-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.tag-add-btn:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+.tag-add-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  /* Size to the longest tag name instead of wrapping it — long strategy/emotion
+     names stay on one line. Capped at the viewport (and at a sane reading width for
+     panels that hold prose, like the AI suggestion rationale) so it never overflows;
+     TagPickerPopover nudges the panel back on-screen if the anchor sits near an edge. */
+  min-width: 12rem;
+  width: max-content;
+  max-width: min(calc(100vw - 2rem), 32rem);
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tag-add-option {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tag-add-option > span {
+  white-space: nowrap;
+}
+.tag-add-option:hover {
+  background: var(--color-surface-sunken);
+}
+.tag-add-option.on {
+  font-weight: 600;
+}
+.tag-add-empty {
+  padding: var(--space-2);
+}
+
+/*
+ * --- Emotion valence groups (positive first, negative second) ---
+ * A labelled heading opens each group; every group after the first also gets a
+ * rule above it so the split is visible at a glance, not just inferable.
+ */
+.tag-add-group-label {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag-add-group + .tag-add-group .tag-add-group-label {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+.tag-add-group {
+  display: contents;
+}
+
+/*
+ * --- Grouped layout: one labeled row per tag type (TradeTagsHeader) ---
+ * Strategies and emotions each get their own row so the type is readable at a
+ * glance. The "+" leads each row (before the chips) so it stays put as chips are
+ * added — the picker popover no longer shifts on every pick.
+ */
+.tag-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.tag-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tag-group-label {
+  flex: 0 0 auto;
+  min-width: 5.5rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+/* Anchor the popover to the left edge of a leading "+" so it opens rightward into
+   open space instead of off the row's left edge (default is right-aligned). */
+.tag-add-panel-start {
+  right: auto;
+  left: 0;
+}

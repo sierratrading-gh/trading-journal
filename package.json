@@ -1,0 +1,36 @@
+{
+  "name": "trading-journal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted trading journal and analytics platform for futures traders",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/shared",
+    "packages/reconstruction",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "config:migrate-env": "node scripts/migrate-env-to-db.mjs",
+    "build:libs": "npm run build -w @trading-journal/shared && npm run build -w @trading-journal/reconstruction",
+    "build": "npm run build:libs && npm run build -w @trading-journal/api && npm run build -w @trading-journal/web",
+    "test": "vitest run",
+    "test:core": "vitest run packages",
+    "test:watch": "vitest",
+    "typecheck": "npm run build:libs && npm run typecheck -w @trading-journal/api && npm run typecheck -w @trading-journal/web",
+    "dev:api": "npm run dev -w @trading-journal/api",
+    "dev:web": "npm run dev -w @trading-journal/web",
+    "prisma:generate": "npm run prisma:generate -w @trading-journal/api",
+    "prisma:migrate": "npm run prisma:migrate -w @trading-journal/api",
+    "db:seed": "npm run db:seed -w @trading-journal/api"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Sierra Trading <legal@sierra.trading>"
+}

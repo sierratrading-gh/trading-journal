@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tj-provider-sdk"
+version = "0.1.0"
+description = "Zero-dependency Python SDK for Trading Journal external market-data and trade-activity providers."
+requires-python = ">=3.9"
+license = "LicenseRef-Apache-2.0-WITH-Commons-Clause"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]

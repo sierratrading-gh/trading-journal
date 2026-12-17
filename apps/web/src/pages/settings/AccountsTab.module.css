@@ -1,0 +1,43 @@
+/* Commission profiles + per-account profile assignment. `.data`/`.input`/`.spacer`
+   are global primitives, so descendant rules targeting them use :global(). */
+.commission-profile {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.commission-profile-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.commission-profile-head :global(.spacer),
+.commission-profile-actions :global(.spacer) {
+  flex: 1 1 auto;
+}
+.commission-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.commission-profile :global(.data .input) {
+  max-width: 12rem;
+}
+.commission-add {
+  display: flex;
+  gap: var(--space-2);
+}
+.account-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.account-profile :global(.input) {
+  max-width: 16rem;
+}
+.cockpit-stop {
+  max-width: 8rem;
+}

@@ -1,0 +1,128 @@
+# Trading Journal — core stack + managed built-in data-provider supervisor.
+#   db        : PostgreSQL (relational data, encrypted settings & market-data registry)
+#   app       : NestJS API + built React SPA (same-origin) + local voice sidecar
+#   providers : Non-root Python supervisor that dynamically starts/stops whichever
+#               built-in providers (Databento, Yahoo, Sierra Chart DTC, CSV Watcher)
+#               are enabled in the web UI (Settings → Data / Onboarding Wizard).
+#
+# Usage (zero .env file required on a fresh install):
+#   docker compose up -d --build
+#   open http://localhost:3001
+#
+# Security: the host port binds strictly to 127.0.0.1 by default (`BIND_HOST=127.0.0.1`)
+# so the journal is never exposed to your LAN/Wi-Fi.
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: journal
+      POSTGRES_PASSWORD: journal
+      POSTGRES_DB: trading_journal
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U journal -d trading_journal']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Optional NVIDIA CUDA acceleration for local STT/TTS (ONNX Runtime):
+      # args:
+      #   VOICE_CUDA: '1'
+    # Optional NVIDIA GPU passthrough (uncomment together with `VOICE_CUDA: '1'` above):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://journal:journal@db:5432/trading_journal?schema=public
+      HOST: '0.0.0.0'
+      PORT: '3001'
+      PYTHON_BIN: /opt/venv/bin/python
+      MARKET_DATA_DIR: /data/market-data
+      IMPORT_ARCHIVE_DIR: /data/import-archive
+      SCREENSHOTS_DIR: /data/screenshots
+      STT_MODELS_DIR: /data/stt-models
+      TTS_MODELS_DIR: /data/tts-models
+      SECRETS_DIR: /data/secrets
+      INGEST_API_KEY_FILE: /run/ingest-key/ingest.key
+    ports:
+      - '${BIND_HOST:-127.0.0.1}:${PORT:-3001}:3001'
+    volumes:
+      - market-data:/data/market-data
+      - import-archive:/data/import-archive
+      - screenshots:/data/screenshots
+      - stt-models:/data/stt-models
+      - tts-models:/data/tts-models
+      - app-secrets:/data/secrets
+      - ingest-key:/run/ingest-key
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # --- Built-in Data-Provider Supervisor (enabled/configured live from UI) ---
+  providers:
+    image: trading-journal-providers:local
+    build:
+      context: .
+      dockerfile: providers/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JOURNAL_API_URL: http://app:3001
+      INGEST_API_KEY_FILE: /run/ingest-key/ingest.key
+      SIERRACHART_DTC_HOST: ${SIERRACHART_DTC_DOCKER_HOST:-host.docker.internal}
+      CSV_WATCH_DIR: /data/csv-drop
+      CSV_STATE_FILE: /data/state/csv-watcher-state.json
+    volumes:
+      - ingest-key:/run/ingest-key:ro
+      - '${CSV_HOST_WATCH_DIR:-./data/csv-drop}:/data/csv-drop:ro'
+      - csv-watcher-state:/data/state
+    command: ['python3', '/opt/providers/supervisor.py']
+
+volumes:
+  pgdata:
+  market-data:
+  import-archive:
+  screenshots:
+  stt-models:
+  tts-models:
+  app-secrets:
+  ingest-key:
+  csv-watcher-state:
+
+networks:
+  default:
+    name: trading-journal-net

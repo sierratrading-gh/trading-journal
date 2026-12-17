@@ -1,0 +1,28 @@
+name: Feature or provider request
+description: Suggest a new feature, analytics metric, or modular data provider
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or trading workflow need
+      description: Describe the workflow gap or problem you're trying to solve.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature, analytic, or provider you'd like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or extra context
+      description: Any mockups, references, broker/feed documentation, or workarounds you've considered.
+    validations:
+      required: false

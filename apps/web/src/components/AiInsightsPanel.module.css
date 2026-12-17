@@ -1,0 +1,13 @@
+.ai-history {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ai-disclaimer {
+  font-size: var(--font-size-xs);
+}
+.ai-divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: var(--space-2) 0;
+}

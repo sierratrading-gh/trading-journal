@@ -1,0 +1,1192 @@
+// Trading Journal — relational schema.
+//
+// Two stores: this PostgreSQL schema holds structured, queried, mutated data
+// (accounts, batches, instruments, executions, trades, the market-data registry,
+// jobs). The 1-second bars live in Parquet on disk; `MarketDataFile` is the only
+// link between trades and bars — a soft (contract, date) lookup, never a hard FK —
+// so delete-by-import / delete-by-account stays a pure Postgres operation and can
+// never orphan or corrupt the shared, re-fetchable market data.
+//
+// Money discipline: prices/points use Decimal(18,8); currency uses Decimal(18,2).
+// All instants are timestamptz stored in UTC; `tradingDate` is the ET calendar
+// day as a plain "YYYY-MM-DD" string (matches the Parquet path, no tz ambiguity).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Side {
+  buy
+  sell
+}
+
+enum TradeDirection {
+  long
+  short
+}
+
+enum TradeStatus {
+  open
+  closed
+}
+
+// Where a trade's initial stop/target attribution came from.
+// bracket  — an attached bracket child linked/held at entry (order events);
+// inferred — first protective resting order while the position was open;
+// manual   — user-entered on the trade (beats both automatic paths).
+// `estimated` is not evidence of a real stop: it is a modelled implicit stop derived
+// from the trade's own MAE (see risk-estimate.ts), capped at the risk the trader
+// demonstrably takes on that symbol. Kept as its own value so estimates stay
+// separable from attributed risk in every query and every view.
+enum RiskSource {
+  bracket
+  inferred
+  manual
+  estimated
+}
+
+// How the trade's flattening fill came about, classified from its order's type.
+// stop_out — a stop-type order filled; target — an opposite-side limit filled;
+// manual   — a market order / manual flatten. Null when no order events exist.
+enum ExitType {
+  stop_out
+  target
+  manual
+}
+
+// Was the trade thought through before entry, or taken on impulse? A purely subjective
+// user annotation with no auto-detection; null (unset) is the normal default and is
+// never penalized.
+enum TradePlanning {
+  planned
+  unplanned
+}
+
+enum ImportStatus {
+  pending
+  processing
+  ready
+  failed
+}
+
+enum JobStatus {
+  queued
+  running
+  completed
+  failed
+}
+
+enum JobType {
+  import
+  market_data_fetch
+  reconstruct
+}
+
+enum MarketDataStatus {
+  pending
+  ready
+  failed
+  gap
+}
+
+model Account {
+  id          String   @id @default(cuid())
+  identifier  String   @unique
+  sourceLabel String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  // Commission rates are configured per account, per symbol via a shared profile
+  // (set once, attached to many accounts). Null ⇒ unconfigured: trades stay
+  // gross-only. SetNull on profile delete so accounts survive (and fall back to gross).
+  commissionProfileId String?
+  commissionProfile   CommissionProfile? @relation(fields: [commissionProfileId], references: [id], onDelete: SetNull)
+
+  // Cockpit (live session) per-account config. `dailyMaxLossUsd` is the self-imposed
+  // daily realized-loss stop (null ⇒ fall back to the global default); once the
+  // account's realized P/L for the session hits it, the account locks out for the day.
+  // `cockpitAlertsMuted` silences this account's tilt/stop alerts — an UNmuted account
+  // means alerts are on (no opt-in needed).
+  dailyMaxLossUsd    Decimal? @db.Decimal(18, 2)
+  // Max unrealized loss allowed on one OPEN position before the SierraChart enforcer
+  // study flattens this account (null ⇒ fall back to the global default). Enforced
+  // SC-side — only SierraChart sees live unrealized P/L.
+  maxOpenPositionRiskUsd Decimal? @db.Decimal(18, 2)
+  // Hard cap on the position size (contracts) allowed on this account — a fixed
+  // number the user sets, NOT a computed prop-rule value (null ⇒ fall back to the
+  // global default). If the account's open position exceeds it, the SierraChart
+  // enforcer study flattens the account. Enforced SC-side (only SierraChart sees
+  // the live position). Whole contracts only.
+  maxContracts       Int?
+  cockpitAlertsMuted Boolean  @default(false)
+
+  executions    Execution[]
+  trades        Trade[]
+  cockpitAlerts CockpitAlert[]
+  orderEvents   OrderEvent[]
+
+  @@index([commissionProfileId])
+  @@map("account")
+}
+
+// A reusable commission rate table. Accounts attach to a profile (e.g. one "APEX" or "TPT"
+// profile shared by all ~36 prop accounts), so a rate is set/changed once. Rates
+// are applied per fill during reconstruction — never stored on the execution.
+model CommissionProfile {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  // At most one profile is the default (enforced in the service); newly imported
+  // accounts are auto-attached to it.
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  rates    CommissionRate[]
+  accounts Account[]
+
+  @@map("commission_profile")
+}
+
+// One per-symbol rate within a profile. Both components are per contract, per side
+// (so a 1-lot round trip is charged twice) in the account currency. A symbol root
+// with no row here stays gross-only for accounts on this profile (per-symbol only,
+// no catch-all). Decimal(18,4) keeps sub-cent per-contract rates exact.
+model CommissionRate {
+  id         String  @id @default(cuid())
+  profileId  String
+  symbolRoot String
+  commission Decimal @db.Decimal(18, 4) // broker, per contract per side
+  fee        Decimal @db.Decimal(18, 4) // exchange/clearing/NFA, per contract per side
+
+  profile CommissionProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, symbolRoot])
+  @@map("commission_rate")
+}
+
+model Instrument {
+  id               String  @id @default(cuid())
+  symbolRoot       String  @unique
+  databentoDataset String
+  pointValue       Decimal @db.Decimal(12, 4)
+  tickSize         Decimal @db.Decimal(12, 8)
+  currency         String  @default("USD")
+  // Scratch band in TICKS per contract for the Cockpit revenge rule: a close landing
+  // within ±this many ticks is a scratch (or a nick), not the kind of loss that makes
+  // the next entry revenge. Null ⇒ fall back to cockpit.tilt.revengeScratchTicks.
+  // Per-instrument because a tick is worth a different amount of pain in each market.
+  scratchTicks     Int?
+  // This symbol's reference risk per contract, in ticks — the denominator an `estimated`
+  // R is measured against for trades with no resting stop (risk-estimate.ts). Null ⇒
+  // derive it from the median of the trader's own stop-attributed trades on this symbol
+  // (and skip the estimate if there are too few). Pinning it stops the denominator
+  // drifting as new bracketed trades arrive, which would re-scale R across all history.
+  referenceRiskTicks Int?
+  description      String?
+
+  executions Execution[]
+  trades     Trade[]
+
+  @@map("instrument")
+}
+
+model ImportBatch {
+  id               String       @id @default(cuid())
+  label            String
+  source           String       @default("sierra_csv")
+  // Stable idempotency key for programmatically-managed batches — e.g. the rolling
+  // per-account-day "live" batch that real-time fills append to
+  // (`live:{source}:{account}:{day}`). Null for ordinary uploads; lets the live
+  // ingester upsert one batch per account per session-day.
+  sourceKey        String?      @unique
+  originalFilename String
+  // Archived copy of the original upload on disk (record-keeping); null if not archived.
+  archivePath      String?
+  // SHA-256 hex of the original file bytes — record-keeping + duplicate detection.
+  fileHash         String?
+  // Size of the original uploaded file in bytes.
+  fileSizeBytes    Int?
+  importedAt       DateTime     @default(now()) @db.Timestamptz(3)
+  rowCount         Int          @default(0)
+  status           ImportStatus @default(pending)
+  notes            String?
+  // Structured, translatable result (e.g. dedup counts) — { code, data }.
+  resultMessage    Json?
+  // The resolved ImportTemplate (column mapping + parse options incl. source
+  // timezone & price scale) the user confirmed for this batch. Each execution
+  // links here via importBatchId, so every fill is traceable to how it was mapped.
+  template         Json?
+
+  jobId String? @unique
+  job   Job?    @relation(fields: [jobId], references: [id])
+
+  executions Execution[]
+
+  @@index([importedAt])
+  @@map("import_batch")
+}
+
+model Execution {
+  id             String   @id @default(cuid())
+  importBatchId  String
+  accountId      String
+  instrumentId   String
+  contractSymbol String
+  side           Side
+  qty            Int
+  price          Decimal  @db.Decimal(18, 8)
+  execTimeUtc    DateTime @db.Timestamptz(3)
+  externalId     String?
+  // Dedup key: externalId when present, else a synthesized hash of
+  // (account, contract, execTime, side, qty, price). Unique per account.
+  dedupKey       String
+  // Importer source order — feeds the engine's deterministic tie-break.
+  seq            Int      @default(0)
+  // The original CSV row, for audit/debug and remapping.
+  rawRow         Json
+
+  importBatch ImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Cascade)
+  account     Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  instrument  Instrument  @relation(fields: [instrumentId], references: [id])
+
+  tradeLinks TradeExecution[]
+
+  @@unique([accountId, dedupKey])
+  @@index([accountId, execTimeUtc])
+  @@index([importBatchId])
+  @@index([contractSymbol])
+  @@map("execution")
+}
+
+// A raw order-lifecycle event from an execution source — the order-plane sibling of
+// Execution. SierraChart's Trade Activity Log writes a line for EVERY order update
+// (entered / modified / canceled / fill status), including attached stop/target children,
+// and the live tailer forwards them all here. This is an append-only event log (many rows
+// per order), the substrate for R-multiple attribution (initial stop at entry), stop-
+// widening detection, and exit classification (stop-out vs target vs manual flatten).
+// Joins: serviceOrderId ↔ Execution.externalId / the oid: component of its dedupKey;
+// fillExecutionId ↔ the fill component of Execution.dedupKey.
+model OrderEvent {
+  id             String  @id @default(cuid())
+  accountId      String
+  source         String
+  contractSymbol String
+  // SierraChart InternalOrderID — groups an order's lifecycle lines within an instance.
+  internalOrderId String?
+  // Broker order id (ServiceOrderID) — absent on pre-ack "User order entry" lines.
+  serviceOrderId String?
+  clientOrderId  String?
+  // Companion order id (tag 137): self on broker acks; expected parent linkage on
+  // attached bracket children (pending calibration against a real bracket session).
+  linkedServiceOrderId String?
+  // Per-fill execution id when this line is a fill status.
+  fillExecutionId String?
+  orderType      String?
+  side           Side?
+  qty            Int?
+  filledQty      Int?
+  price          Decimal? @db.Decimal(18, 8)
+  price2         Decimal? @db.Decimal(18, 8)
+  fillPrice      Decimal? @db.Decimal(18, 8)
+  // Raw SC order-status enum — undocumented; `status` below is the reliable field.
+  statusCode     Int?
+  // Coarse lifecycle stage derived from the action line: submitted | accepted | modified
+  // | replaced | canceled | partial_fill | filled | held | rejected | other.
+  status         String
+  // Raw OrderActionSource line, e.g. "Rithmic Direct - DTC (New)".
+  action         String
+  // Trade Window config tag (e.g. "SimpleBracket.twconfig") — a free setup label.
+  note           String?
+  positionQty    Int?
+  eventTimeUtc   DateTime  @db.Timestamptz(3)
+  transTimeUtc   DateTime? @db.Timestamptz(3)
+  // Stable within-file record index — orders events sharing a timestamp.
+  seq            Int      @default(0)
+  // Content hash (see buildOrderEventDedupKey) — re-reads of the same file collapse.
+  dedupKey       String
+  // Unrecognized TLV tags, hex-encoded — calibration surface for unmapped fields
+  // (most importantly the ParentInternalOrderID tag of bracket children).
+  rawTags        Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, dedupKey])
+  @@index([accountId, internalOrderId])
+  @@index([accountId, serviceOrderId])
+  @@index([accountId, eventTimeUtc])
+  @@map("order_event")
+}
+
+// One trading DECISION — the logical trade a copy-fleet replicates. Copy trading mirrors
+// a single decision across many accounts, so each account's flat-to-flat Trade is one
+// *member* of a decision; solo trades form singleton decisions. Grouping is DERIVED —
+// recomputed deterministically after reconstruction (canonical contract + direction +
+// open-time chain clustering) — so this row carries identity only; aggregates are
+// computed on read. Decision count is the honest sample size for statistics (the
+// pseudo-replication fix) and the unit of review for the fleet.
+model Decision {
+  id              String         @id @default(cuid())
+  // Deterministic identity, stable across recomputes (like Trade.key): canonical
+  // contract | direction | anchor open time (the earliest member's opening time).
+  key             String         @unique
+  canonicalSymbol String
+  direction       TradeDirection
+  anchorOpenedAtUtc DateTime     @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  trades Trade[]
+
+  @@index([anchorOpenedAtUtc])
+  @@map("decision")
+}
+
+model Trade {
+  id                String         @id @default(cuid())
+  // Deterministic reconstruction key for idempotent upsert (account|contract|openSeq).
+  key               String         @unique
+  accountId         String
+  // Derived decision membership (see Decision) — assigned by the regroup pass after
+  // reconstruction; null only in the window between a recompute and its regroup.
+  decisionId        String?
+  // Manual decision-grouping override — the user's correction for cases timing can't
+  // resolve. Trades sharing a value form one manual decision regardless of the burst
+  // window (merge); a value unique to one trade forces a singleton (split). Null ⇒
+  // automatic clustering. Like reviewedAt it is user state anchored on the trade's
+  // stable key: reconstruction never writes it, so it survives routine recompute.
+  decisionOverrideKey String?
+  instrumentId      String
+  contractSymbol    String
+  direction         TradeDirection
+  status            TradeStatus
+  openedAtUtc       DateTime       @db.Timestamptz(3)
+  closedAtUtc       DateTime?      @db.Timestamptz(3)
+  qtyTotal          Int
+  // Signed current net position while the trade is still open/live (e.g. +1 long,
+  // -3 short); 0 once flat/closed. qtyTotal is the peak size; this is where the
+  // position stands now — lets Trades/Calendar show live size without scanning fills.
+  openQty           Int            @default(0)
+  avgEntry          Decimal        @db.Decimal(18, 8)
+  avgExit           Decimal?       @db.Decimal(18, 8)
+  pnlPoints         Decimal?       @db.Decimal(18, 8)
+  pnlTicks          Decimal?       @db.Decimal(18, 8)
+  grossPnl          Decimal?       @db.Decimal(18, 2)
+  netPnl            Decimal?       @db.Decimal(18, 2)
+  hasCommissionData Boolean        @default(false)
+  totalCommission   Decimal        @default(0) @db.Decimal(18, 2)
+  totalFees         Decimal        @default(0) @db.Decimal(18, 2)
+  durationSec       Int?
+  flipped           Boolean        @default(false)
+  numExecutions     Int
+  numEntries        Int
+  numExits          Int
+  // Excursion analytics, populated once market data is available; null otherwise.
+  mfePoints         Decimal?       @db.Decimal(18, 8)
+  maePoints         Decimal?       @db.Decimal(18, 8)
+  mfeUsd            Decimal?       @db.Decimal(18, 2)
+  maeUsd            Decimal?       @db.Decimal(18, 2)
+  mfeEfficiency     Decimal?       @db.Decimal(8, 6)
+  // Risk-constrained best-exit P/L: the reachable ideal exit under a
+  // trailing stop of width max(MAE, initial risk). Null when no market data OR no cap to
+  // trail by; floored at 0. Gross basis, like mfeUsd. Compared to realized → give-back.
+  bestExitPoints    Decimal?       @db.Decimal(18, 8)
+  bestExitUsd       Decimal?       @db.Decimal(18, 2)
+  // Excursion as a function of holding time, for the per-setup E-ratio
+  // curve. JSON array of { horizonSec, mfePoints, maePoints } in raw point-contracts —
+  // only horizons the hold reached are stored; null/absent when no market data. Anchored
+  // like the other excursion fields (recomputed, never on the reconstruction write path).
+  excursionCurve    Json?
+  // --- R-multiple layer -------------------------------------------
+  // Written by the risk-attribution pass after reconstruction. All nullable: trading
+  // without a resting stop is a normal style here (mental stops) — absence means "no
+  // attributable risk", never a violation; R analytics are quietly partial.
+  // Effective initial protective stop/target (manual override beats auto-detection).
+  initialStopPrice   Decimal?      @db.Decimal(18, 8)
+  initialTargetPrice Decimal?      @db.Decimal(18, 8)
+  // |avgEntry − initialStopPrice| in points, and its dollar value at peak size
+  // (riskPoints × qtyTotal × pointValue) — the planned risk denominator for R.
+  initialRiskPoints  Decimal?      @db.Decimal(18, 8)
+  initialRiskUsd     Decimal?      @db.Decimal(18, 2)
+  // (netPnl ?? grossPnl) / initialRiskUsd; closed trades with attributed risk only.
+  rMultiple          Decimal?      @db.Decimal(10, 4)
+  riskSource         RiskSource?
+  // True when the stop's own modification history moved it further from entry while
+  // the trade was open; maxRiskPoints is the worst stop distance observed.
+  stopWidened        Boolean       @default(false)
+  maxRiskPoints      Decimal?      @db.Decimal(18, 8)
+  exitType           ExitType?
+  // User-entered stop/target — user state anchored on the trade's stable key, like
+  // reviewedAt: reconstruction never writes these, so they survive routine recompute.
+  manualStopPrice    Decimal?      @db.Decimal(18, 8)
+  manualTargetPrice  Decimal?      @db.Decimal(18, 8)
+  // Cockpit review state — set when the user marks this trade reviewed in the live
+  // session (Cockpit). Null ⇒ not yet reviewed. Like notes/tags it is anchored on the
+  // trade's stable `key`, so it survives routine recompute (reconstruction never writes it).
+  reviewedAt        DateTime?      @db.Timestamptz(3)
+  // The playbook (setup) this trade was traded under — an OPTIONAL user annotation.
+  // Null ⇒ untagged, which is a normal state and never penalized; nothing
+  // requires it. Anchored on the stable `key` like reviewedAt: reconstruction never
+  // writes it, so it survives routine recompute. Per-rule follow/break lives in TradeRuleCheck.
+  playbookId        String?
+  // Planned vs impulsive entry — a user toggle (null = unset). Like reviewedAt/playbookId
+  // it is user state anchored on the trade's stable `key`, so reconstruction never writes
+  // it and it survives routine recompute. Cascades across the trade's decision.
+  planning          TradePlanning?
+  // Conviction at entry, self-rated 1 (least) … 5 (most confident); null = not rated —
+  // the normal default, never penalized. User state anchored on the stable `key` like
+  // planning: reconstruction never writes it, it survives recompute, and it cascades
+  // across the trade's decision (one entry decision, one rating). The 1–5 range is
+  // enforced by a CHECK constraint in the migration.
+  confidence        Int?           @db.SmallInt
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+
+  account    Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  instrument Instrument @relation(fields: [instrumentId], references: [id])
+  // SetNull: deleting a decision only detaches members (the next regroup re-clusters).
+  decision   Decision?  @relation(fields: [decisionId], references: [id], onDelete: SetNull)
+  // SetNull: deleting a playbook only un-assigns its trades (their rule checks cascade away).
+  playbook   Playbook?  @relation(fields: [playbookId], references: [id], onDelete: SetNull)
+
+  executionLinks  TradeExecution[]
+  ruleChecks      TradeRuleCheck[]
+  // User annotations — cascade away when the trade is genuinely removed (its
+  // executions deleted). A trade's identity (key) is anchored on its opening fill,
+  // so routine re-imports/backfills update the row in place and keep these intact.
+  notes           TradeNote[]
+  screenshots     TradeScreenshot[]
+  tags            TradeTag[]
+  aiAnalyses      AiAnalysis[]
+  aiConversations AiConversation[]
+  cockpitAlerts   CockpitAlert[]
+  // Session days that nominated this trade as their best. One per day.
+  bestOfDayReviews  SessionReview[] @relation("SessionReviewBestTrade")
+  // Session days that nominated this trade as their worst — the learn-from-it mirror.
+  worstOfDayReviews SessionReview[] @relation("SessionReviewWorstTrade")
+
+  @@index([accountId, openedAtUtc])
+  // Calendar buckets realized P/L by close-day across accounts — a close-time range scan.
+  @@index([accountId, closedAtUtc])
+  @@index([contractSymbol])
+  @@index([instrumentId])
+  @@index([decisionId])
+  @@index([playbookId])
+  @@map("trade")
+}
+
+// Explicit join: which executions compose each trade, in time order.
+model TradeExecution {
+  tradeId     String
+  executionId String
+  // Position order within the trade (0-based), for the detail view's table.
+  ordinal     Int
+
+  trade     Trade     @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  execution Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@id([tradeId, executionId])
+  @@index([executionId])
+  @@map("trade_execution")
+}
+
+// Registry pointing at one Parquet file of OHLCV bars for a (contract, trading-day).
+// Decoupled from specific providers: Core queues `(contractSymbol, tradingDate)` rows
+// as `pending`, and external market-data providers fulfill them via `/api/ingest/bars`.
+model MarketDataFile {
+  id             String           @id @default(cuid())
+  contractSymbol String
+  tradingDate    String // "YYYY-MM-DD" (ET Globex session day)
+  resolution     String           @default("1s")
+  provider       String           @default("pending")
+  dataset        String           @default("")
+  filePath       String?
+  rowCount       Int?
+  status         MarketDataStatus @default(pending)
+  // True when bars are mid-session or from a fallback feed awaiting authoritative 1s upgrade.
+  provisional    Boolean          @default(false)
+  error          String?
+  fetchedAt      DateTime?        @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([contractSymbol, tradingDate])
+  @@index([contractSymbol, tradingDate])
+  @@map("market_data_file")
+}
+
+// Maps every raw broker symbol seen on import (e.g. "MESM6.CME", "MESM26_FUT_CME")
+// to the canonical contract it collapses to ("MESM26"), so a contract's market data
+// is fetched and stored once. `decoded` is false when the raw symbol could not be
+// auto-decoded — surfaced in Settings → Symbols for a manual canonical override.
+model SymbolAlias {
+  rawSymbol       String   @id
+  canonicalSymbol String
+  decoded         Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([canonicalSymbol])
+  @@map("symbol_alias")
+}
+
+// Single-user app preferences (theme, locale, display tz, default session scope).
+// Key/value so the Settings page can grow without migrations.
+model AppSetting {
+  key   String @id
+  value Json
+
+  @@map("app_setting")
+}
+
+model Job {
+  id        String    @id @default(cuid())
+  type      JobType
+  status    JobStatus @default(queued)
+  progress  Int       @default(0)
+  payload   Json?
+  // Structured, translatable error ({ code, data }) when status = failed.
+  error     Json?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  importBatch ImportBatch?
+
+  @@index([status])
+  @@map("job")
+}
+
+enum TagType {
+  strategy
+  emotion
+  // Labels for a whole session day (e.g. "Disciplined", "Chop"), applied in the
+  // Cockpit close-session wizard. Stored verbatim — never rename without a migration.
+  session
+}
+
+// Emotional valence of an `emotion` tag — drives the positive-first / negative-second
+// split (with a divider) everywhere emotions are picked. Null on non-emotion tags,
+// and on emotion tags the user has not classified yet.
+enum TagValence {
+  positive
+  negative
+}
+
+// Periods of a trading day the user can log emotions against (Calendar Day view).
+enum DayPeriod {
+  premarket
+  midday
+  endofday
+}
+
+// User-defined tags in two sets (strategy, emotion), managed in Settings and
+// applied to flat-to-flat trades (basis for future reporting). Unique per (type, name).
+model Tag {
+  id        String   @id @default(cuid())
+  type      TagType
+  name      String
+  // Optional display colour (hex, e.g. "#22c55e") for chips + future reporting.
+  color     String?
+  // Positive / negative split for `emotion` tags (null for other sets, and for
+  // emotions left unclassified — those sort last, after both groups).
+  valence   TagValence?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  tradeTags   TradeTag[]
+  dayEmotions DayEmotion[]
+  sessionTags SessionTag[]
+
+  @@unique([type, name])
+  @@index([type])
+  @@map("tag")
+}
+
+// Join: which tags are applied to a trade. Cascades from both sides so deleting a
+// trade or a tag cleans up the link.
+model TradeTag {
+  tradeId   String
+  tagId     String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([tradeId, tagId])
+  @@index([tagId])
+  @@map("trade_tag")
+}
+
+// How a playbook rule's follow/break status is decided for a trade.
+// A rule with no autoCheckKey is checked off by hand; one with a key is derived from
+// signals the journal already computes (see deriveAutoChecks), so the trader never
+// re-enters what the data can prove. Stored verbatim — never rename without a migration.
+enum AutoCheckKey {
+  stop_respected // the initial stop was not widened while open (only when a stop existed)
+  no_revenge // no revenge tilt alert flagged this trade
+  cooldown_respected // no cooldown-violation alert flagged this trade
+  no_size_escalation // no size-escalation alert flagged this trade
+  no_violation // no daily-stop breach alert flagged this trade
+  within_session // RESERVED — not auto-derived in v1 (no session-window config); keyed rules resolve to na
+}
+
+// A trade's evaluation of one playbook rule. `na` = the rule did not
+// apply to this trade (e.g. no stop existed for stop_respected) — excluded from the
+// followed-vs-broken analytic, never a demerit. Stored verbatim — never rename.
+enum RuleCheckStatus {
+  followed
+  broken
+  na
+}
+
+// A user-defined trading SETUP: a named, colour-coded strategy with an
+// ordered checklist of rules. Assigning a playbook to a trade is entirely optional and
+// coupled to nothing else in the schema — there is no nag and no required field. `.twconfig`
+// order-event notes seed the taxonomy (suggested, never auto-applied). Unique by name.
+model Playbook {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  // Optional display colour (hex, e.g. "#22c55e") for chips + report grouping.
+  color       String?
+  description String?
+  sortOrder   Int      @default(0)
+  // Hidden from the assignment picker but kept for historical stats (like a soft delete).
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  rules  PlaybookRule[]
+  trades Trade[]
+
+  @@map("playbook")
+}
+
+// One rule in a playbook's checklist. `autoCheckKey` null ⇒ hand-checked;
+// set ⇒ derived from computed signals. Cascades when its playbook is deleted.
+model PlaybookRule {
+  id           String        @id @default(cuid())
+  playbookId   String
+  label        String
+  sortOrder    Int           @default(0)
+  autoCheckKey AutoCheckKey?
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+
+  playbook Playbook        @relation(fields: [playbookId], references: [id], onDelete: Cascade)
+  checks   TradeRuleCheck[]
+
+  @@index([playbookId])
+  @@map("playbook_rule")
+}
+
+// Join: one trade's follow/break evaluation of one playbook rule. A row's
+// presence = the rule was evaluated; absence = not yet judged. `auto` marks a status
+// derived by deriveAutoChecks (read-only in the UI) vs a manual check-off. Cascades from
+// both sides so deleting a trade or a rule cleans up the link.
+model TradeRuleCheck {
+  tradeId   String
+  ruleId    String
+  status    RuleCheckStatus
+  // True when the status was derived from computed signals rather than hand-entered.
+  auto      Boolean         @default(false)
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+
+  trade Trade        @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  rule  PlaybookRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@id([tradeId, ruleId])
+  @@index([ruleId])
+  @@map("trade_rule_check")
+}
+
+// One emotion tag logged for a period of a trading day (Calendar Day view).
+// Keyed by the display-tz calendar day (matching the /calendar/:date route) and
+// period, shared across accounts — a personal journal of the trader's state, not
+// tied to any single account or trade. Cascades when its emotion tag is deleted.
+model DayEmotion {
+  tradingDate String // "YYYY-MM-DD" (display-tz calendar day)
+  period      DayPeriod
+  tagId       String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  tag Tag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([tradingDate, period, tagId])
+  @@index([tagId])
+  @@map("day_emotion")
+}
+
+// A timestamped journal note logged for a calendar day (Calendar Day view). Keyed
+// by the display-tz calendar day (matching the /calendar/:date route), shared
+// across accounts — a personal journal entry not tied to any trade, so it renders
+// even on a no-trade day. The trade-scoped equivalent is TradeNote.
+model DayNote {
+  id          String   @id @default(cuid())
+  tradingDate String // "YYYY-MM-DD" (display-tz calendar day)
+  body        String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([tradingDate])
+  @@map("day_note")
+}
+
+// A trade the trader SKIPPED (missed-trade quick log): symbol, time,
+// direction, and why. Standalone journal state keyed by the display-tz calendar day
+// (like DayNote) — not tied to any account or reconstructed trade, so it renders even on
+// a no-trade day. Once `occurredAtUtc` is set it can be scored against stored 1s bars to
+// price the hesitation cost (the best move the skipped trade would have offered).
+model MissedTrade {
+  id            String         @id @default(cuid())
+  tradingDate   String // "YYYY-MM-DD" (display-tz calendar day)
+  symbolRoot    String
+  direction     TradeDirection
+  // When the setup triggered — required to score against bars; null ⇒ logged, not scorable.
+  occurredAtUtc DateTime?      @db.Timestamptz(3)
+  reason        String? // why it was skipped (hesitation, out of plan, distracted…)
+  // Hesitation cost: the best favorable move (points + USD) the skipped trade would have
+  // offered over the scoring window, from 1s bars. Null until scored / no market data.
+  hesitationPoints Decimal?    @db.Decimal(18, 8)
+  hesitationUsd    Decimal?    @db.Decimal(18, 2)
+  scoredAt      DateTime?      @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([tradingDate])
+  @@map("missed_trade")
+}
+
+// A user-defined go/no-go self-check question — the "Mental readiness gate".
+// Managed in Settings and ticked per day on the Calendar Day view: a pre-market
+// checklist (sleep, emotional state, distractions, recovery from yesterday)
+// surfaced before the trader touches the market. Order is user-controlled via
+// sortOrder; the Tag of this feature, but a single global list (no type/colour).
+model ReadinessCheck {
+  id        String   @id @default(cuid())
+  label     String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  dayChecks DayReadinessCheck[]
+
+  @@map("readiness_check")
+}
+
+// One readiness check marked done for a trading day (Calendar Day view). Keyed by
+// the display-tz calendar day (matching the /calendar/:date route), shared across
+// accounts — a personal pre-market gate, not tied to any account or trade, so it
+// renders even on a no-trade day. A row's presence = checked; unchecking deletes
+// it. Cascades when its check is deleted. Mirrors DayEmotion.
+model DayReadinessCheck {
+  tradingDate String // "YYYY-MM-DD" (display-tz calendar day)
+  checkId     String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  check ReadinessCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@id([tradingDate, checkId])
+  @@index([checkId])
+  @@map("day_readiness_check")
+}
+
+// What a Cockpit alert flags. Stored verbatim on `CockpitAlert.type` — never rename
+// without a migration. Each is produced by one deterministic rule in the tilt engine.
+enum CockpitAlertType {
+  revenge // re-entered too soon after a loss
+  cooldown_violation // opened a trade while the post-trade cooldown was still running
+  size_escalation // sized up sharply following a loss
+  consecutive_losses // hit the consecutive-loss threshold
+  approaching_stop // realized loss nearing the account's daily stop
+  daily_stop // realized loss hit the daily stop → account locks out for the day
+  overtrading // exceeded the day plan's max-trades cap
+}
+
+// How loud a Cockpit alert is. `info` is FYI, `warning` is a nudge, `critical` is a
+// stop/lockout-grade event. Drives banner styling + which alerts trigger an AI check-in.
+enum CockpitAlertSeverity {
+  info
+  warning
+  critical
+}
+
+// The trader's intent for one session day — set in the Cockpit pre-flight gate and the
+// yardstick adherence/tilt are judged against. One row per session day (display-tz),
+// shared across accounts like the rest of the journal (DayNote/DayEmotion). Absent ⇒
+// no plan logged that day.
+model DayPlan {
+  tradingDate String   @id // "YYYY-MM-DD" (display-tz session day)
+  bias        String? // "long" | "short" | "neutral" | free text
+  maxTrades   Int? // self-imposed trade cap; feeds the overtrading rule
+  focusNotes  String? // free-text pre-session notes (setups, levels, conditions, the plan)
+  intention   String? // the one skill / emotion / improvement to work on today (the day's "north star")
+  // Pre-flight premortem: the trader's prediction of how today could go
+  // wrong ("it's 4pm, today ended red with a rule violation — what happened?"). Seeds the
+  // day's if-thens; graded at the close (SessionReview.premortemHit). Null ⇒ none written.
+  premortem   String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("day_plan")
+}
+
+// The manually-started Cockpit cooldown timer — at most one, started/replaced from
+// the Cockpit timer card ("no trading until this runs out"). A single fixed-id row:
+// starting a new timer overwrites it, stopping deletes it. The tilt engine flags any
+// trade opened inside [startedAtUtc, endsAtUtc) as a cooldown violation.
+model CockpitCooldown {
+  id          String   @id @default("active") // fixed single-row id
+  startedAtUtc DateTime @db.Timestamptz(3)
+  endsAtUtc    DateTime @db.Timestamptz(3)
+  seconds      Int // the chosen duration (echoed to the UI for the restart control)
+  // WHY the trader started this timer: the loudest UNACKNOWLEDGED tilt alert of the
+  // session at the moment Start was pressed, attributed automatically. Null ⇒ nothing
+  // was firing, so it was a deliberate break (`manual_break` in the DTOs). Surfaced in
+  // the Cockpit card and on the SierraChart enforcer's status block.
+  reasonAlertType CockpitAlertType?
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@map("cockpit_cooldown")
+}
+
+// The trader's end-of-day wrap-up for one session day — DayPlan's closing mirror,
+// written in the Cockpit "Close session" wizard. One row per session day
+// (display-tz), shared across accounts like the rest of the journal. `closedAt`
+// set ⇒ the session was deliberately closed; clearing it reopens for edits.
+// Absent ⇒ the session was never reviewed.
+model SessionReview {
+  tradingDate    String    @id // "YYYY-MM-DD" (display-tz session day)
+  reflection     String? // the trader's free-text final note on the session
+  wentWell       String? // guided prompt: what went well today
+  toImprove      String? // guided prompt: what to do better next time
+  followedPlan   String? // guided prompt: did I stick to my plan? where did I deviate?
+  grade          String? // self-grade on discipline/execution: "A".."F" (validated in the API)
+  // The FIRST close-wizard question — did the day's focus (the pre-flight intention) land?
+  // "met" | "partial" | "missed" (validated in the API). This is the pass/fail series that
+  // closes the carry-forward loop and feeds the weekly review. Null ⇒ not graded.
+  goalMet        String? // GoalOutcome: how the day's intention turned out
+  goalNote       String? // the "why" behind goalMet — a short reflection on the focus
+  // Did the trader avoid the failure they predicted in the pre-flight premortem? A
+  // GoalOutcome (met = avoided it, missed = it happened) — free calibration training.
+  premortemHit   String?
+  carryForward   String? // the one lesson/intention to carry into the next session (suggested in tomorrow's pre-flight)
+  // The single best-executed trade of the session (SMB "one good trade a
+  // day" ritual). One per session day by construction; picked in the close wizard or via
+  // the trade card's star. SetNull if that trade is ever removed. Null ⇒ none chosen.
+  bestTradeId    String?
+  // The best-trade ritual's mirror: the session's WORST trade — the one to learn from.
+  // Picked in the close wizard, where `worstTradeNote` records what actually happened (the
+  // trade's own journal notes can be pulled in as a starting point). Both are replayed in
+  // the NEXT session's pre-flight as a reminder of what not to repeat. SetNull if the trade
+  // is ever removed — the note survives on its own, so the lesson isn't lost with the row.
+  worstTradeId   String?
+  worstTradeNote String? // what happened on that trade, in the trader's own words
+  closedAt       DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
+
+  // Two relations to Trade ⇒ both must be named (Prisma can't disambiguate otherwise).
+  // The names are schema-level only: the FK columns and constraints are unchanged.
+  bestTrade  Trade? @relation("SessionReviewBestTrade", fields: [bestTradeId], references: [id], onDelete: SetNull)
+  worstTrade Trade? @relation("SessionReviewWorstTrade", fields: [worstTradeId], references: [id], onDelete: SetNull)
+
+  @@map("session_review")
+}
+
+// A solution-focused exception note: captured on a day when a
+// historically-frequent tilt pattern DIDN'T fire despite the conditions for it ("3 losses
+// and no revenge entry — what did you do instead?"). Accumulates into a personal
+// best-practices checklist shown in pre-flight — the evidence-backed inverse of
+// mistake-dwelling. `patternType` is the tilt pattern that was avoided.
+model ExceptionNote {
+  id          String           @id @default(cuid())
+  tradingDate String // "YYYY-MM-DD" (display-tz session day the exception was noticed)
+  patternType CockpitAlertType // the historically-frequent pattern that did NOT fire
+  prompt      String // the exact question asked (stored so the checklist reads back cleanly)
+  answer      String // what the trader did instead (the best practice)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([tradingDate])
+  @@map("exception_note")
+}
+
+// A standing implementation intention: an {if trigger → then response}
+// pair. When a tilt alert of `trigger` fires, the Cockpit surfaces the trader's OWN
+// pre-committed `response` at that moment (Gollwitzer: implementation intentions beat
+// generic warnings). Persistent config — reused across sessions, rehearsed in pre-flight.
+model IfThenPlan {
+  id        String           @id @default(cuid())
+  trigger   CockpitAlertType // the tilt category that fires this intention
+  response  String // the pre-committed action, in the trader's own words
+  active    Boolean          @default(true)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([trigger])
+  @@map("if_then_plan")
+}
+
+// A leak's lifecycle stage (leak register). open ⇒ newly surfaced;
+// correcting ⇒ a fix has been defined; fixed ⇒ verified fixed (no recurrence for N clean
+// weeks, or marked by the trader); reopened ⇒ the pattern recurred after being fixed.
+enum LeakStatus {
+  open
+  correcting
+  fixed
+  reopened
+}
+
+// A first-class recurring mistake. Tilt alerts are persisted per-trade but
+// only read per-session — this promotes a leak to a tracked object with a lifecycle and an
+// auto-computed dollar cost (summed over the offending trades). `type` links it to a
+// tilt-engine category (null ⇒ a manual/custom leak the trader tracks by hand). Cost and
+// occurrences are COMPUTED on read from CockpitAlert; only the lifecycle fields are stored.
+model Leak {
+  id                 String            @id @default(cuid())
+  type               CockpitAlertType? // the tilt category this leak tracks; null ⇒ manual
+  title              String
+  status             LeakStatus        @default(open)
+  correction         String? // the defined fix (setting it moves open → correcting)
+  correctionAt       DateTime?         @db.Timestamptz(3) // when the correction was first defined (drives the N-clean-weeks verify)
+  verifiedFixedAt    DateTime?         @db.Timestamptz(3) // when it was marked/auto-verified fixed (an alert after this reopens it)
+  cleanWeeksRequired Int               @default(2) // clean weeks since the correction before it auto-verifies fixed
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([type])
+  @@map("leak")
+}
+
+// The trader's weekly review ritual — the week's closing mirror of the
+// daily SessionReview. One row per week, keyed by the week-start date (the Sunday of the
+// week, display-tz, matching the analytics 'week' bucket). Everything shown on the weekly
+// page (WoW deltas, goal tally, best/worst setup, avg process score) is COMPUTED on read;
+// only these editable fields are stored: `focus` is the ONE thing to work on next week
+// (it pre-populates each day's Cockpit intention), `focusGrade` grades the PRIOR week's
+// focus (met|partial|missed — a GoalOutcome), `notes` is free reflection. `closedAt` set
+// ⇒ the week was deliberately signed off. Absent ⇒ the week was never reviewed.
+model WeeklyReview {
+  weekStart  String    @id // "YYYY-MM-DD" — the week-start (Sunday) date, display tz
+  focus      String? // the one focus to carry through next week (seeds the daily intention)
+  focusGrade String? // GoalOutcome: how the PRIOR week's focus turned out (graded this week)
+  notes      String? // free-text weekly reflection
+  closedAt   DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@map("weekly_review")
+}
+
+// Join: tags labelling a whole session day (e.g. "Disciplined", "Chop"), applied
+// in the Cockpit close-session wizard. Keyed like DayEmotion — display-tz session
+// day, shared across accounts. Cascades when its tag is deleted.
+model SessionTag {
+  tradingDate String // "YYYY-MM-DD" (display-tz session day)
+  tagId       String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  tag Tag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([tradingDate, tagId])
+  @@index([tagId])
+  @@map("session_tag")
+}
+
+// One alert raised by the server-side tilt engine during a live session. Persisted so
+// it survives reconnects, feeds the end-of-day review, and can drive a push the moment
+// it fires — even with the Cockpit tab closed. `message` is a TranslatableMessage
+// ({ code, data }) rendered in the user's locale (matching Job.error / import results).
+// `accountId` null ⇒ a cross-account alert; `tradeId` is the trade that triggered it.
+model CockpitAlert {
+  id             String               @id @default(cuid())
+  tradingDate    String // "YYYY-MM-DD" (display-tz session day)
+  accountId      String?
+  type           CockpitAlertType
+  severity       CockpitAlertSeverity
+  message        Json
+  tradeId        String?
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  acknowledgedAt DateTime?            @db.Timestamptz(3)
+
+  account Account? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  trade   Trade?   @relation(fields: [tradeId], references: [id], onDelete: SetNull)
+
+  @@index([tradingDate, createdAt])
+  @@index([accountId])
+  @@index([tradeId])
+  @@map("cockpit_alert")
+}
+
+// A timestamped note entry on a trade (an append-style journal log). Cascades with
+// the trade so notes vanish when the trade is genuinely removed.
+model TradeNote {
+  id        String   @id @default(cuid())
+  tradeId   String
+  body      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@index([tradeId])
+  @@map("trade_note")
+}
+
+// A user-uploaded chart screenshot attached to a trade. The image bytes live on
+// disk (SCREENSHOTS_DIR, not in git); this row holds the metadata + file path.
+model TradeScreenshot {
+  id           String   @id @default(cuid())
+  tradeId      String
+  filePath     String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  caption      String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  trade Trade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@index([tradeId])
+  @@map("trade_screenshot")
+}
+
+// What an AI analysis targets. Stored verbatim — never rename without a migration.
+enum AiScopeType {
+  trade
+  day
+  account
+  report
+  global
+  week
+  preflight
+}
+
+// A persisted AI analysis (a coaching journal). Each row is one model run over a
+// scope: a single trade, a calendar day, an account, or a report window. Keeping a
+// history lets the user revisit prior reads and avoids re-paying for an unchanged
+// scope (deduped by inputHash). Trade-scope rows FK the trade so they cascade away
+// with it (and survive routine recompute, like notes/screenshots, since the trade
+// is upserted by its stable `key`); other scopes have no parent row (tradeId null).
+model AiAnalysis {
+  id          String      @id @default(cuid())
+  scopeType   AiScopeType
+  // tradeId | "YYYY-MM-DD" | accountId | a hash of the report filter.
+  scopeKey    String
+  // SHA-256 of the exact curated context fed to the model — cache/staleness key.
+  inputHash   String
+  provider    String
+  model       String
+  // Markdown body (current format). Older rows used summary/sections/topPriority.
+  content     String?     @db.Text
+  summary     String?     @db.Text
+  // Legacy structured "card": [{ heading, points: string[] }].
+  sections    Json?
+  topPriority String?     @db.Text
+  tokensIn    Int?
+  tokensOut   Int?
+  costUsd     Decimal?    @db.Decimal(12, 6)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+
+  tradeId String?
+  trade   Trade?  @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  @@index([scopeType, scopeKey, createdAt])
+  @@index([tradeId])
+  @@map("ai_analysis")
+}
+
+// A persisted AI chat conversation. Scoped (trade/day/account/report) chats reuse the
+// scope's curated context as grounding; the global scope (scopeKey "global") uses
+// tool-use over the analytics/trades services. Trade-scope rows cascade with the trade.
+model AiConversation {
+  id        String      @id @default(cuid())
+  scopeType AiScopeType
+  scopeKey  String // tradeId | date | accountId | report-hash | "global"
+  provider  String
+  model     String
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @db.Timestamptz(3)
+
+  tradeId  String?
+  trade    Trade?      @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([scopeType, scopeKey, createdAt])
+  @@index([tradeId])
+  @@map("ai_conversation")
+}
+
+// One message in a conversation. `role` is 'user' | 'assistant'; usage/cost are stored
+// on assistant turns. `ordinal` orders the thread (0-based).
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        String         @db.Text
+  tokensIn       Int?
+  tokensOut      Int?
+  costUsd        Decimal?       @db.Decimal(12, 6)
+  ordinal        Int
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([conversationId, ordinal])
+  @@map("ai_message")
+}
+
+// Economic-calendar events, scraped from the free FinancialJuice feed
+// via an anonymous token — no subscription, no cookie. Filtered on ingest to the
+// trader's countries (CA/CN/EU/GB/JP/US) × importance {high, medium}. `realDateUtc`
+// is the event instant; `tradingDate` is its ET calendar day (derived on ingest) so
+// day-level joins to trades stay a plain string match, matching the rest of the schema.
+model EconEvent {
+  id          String   @id @default(cuid())
+  // Stable, token-independent dedup key: the FinancialJuice GUID when present, else a
+  // "realDate|country|title" composite. Drives upsert so revisions update in place.
+  dedupKey    String   @unique
+  extId       String? // FinancialJuice "ID" (GUID), when present
+  realDateUtc DateTime @db.Timestamptz(3)
+  tradingDate String // ET calendar day "YYYY-MM-DD" (join key to trades / day-type)
+  country     String // CA / CN / EU / GB / JP / US
+  importance  String // "high" | "medium" (ImpID 1 | 2 — the FJ scale is inverted)
+  typeId      Int      @default(0) // FJ TypeID: 1 = data release/holiday, 2 = speech/earnings/special
+  title       String
+  forecast    String?
+  previous    String?
+  actual      String?
+  revision    String?
+  syncedAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([tradingDate])
+  @@index([realDateUtc])
+  @@map("econ_event")
+}
+
+// Per-session day-type classification. One row per ET trading
+// day, computed from the RTH-session 1s bars of the day's reference contract (the
+// most-traded ready file). Structure/vol/gap come from the pure `classifyDayType`
+// engine; econ counts fold in the shipped EconEvent feed. `trueRange` is stored so the
+// next day's ATR history builds incrementally without re-reading bars. All price fields
+// are in points (Decimal 18,8); ratios/percentiles are Float. Vol/gap readings are
+// null until enough trailing history exists (the engine's min-sample rule).
+model DayType {
+  tradingDate     String   @id // ET calendar day "YYYY-MM-DD" (join key to trades)
+  contract        String // reference contract the classification was computed from
+  open            Decimal  @db.Decimal(18, 8)
+  high            Decimal  @db.Decimal(18, 8)
+  low             Decimal  @db.Decimal(18, 8)
+  close           Decimal  @db.Decimal(18, 8)
+  priorClose      Decimal? @db.Decimal(18, 8)
+  rangePoints     Decimal  @db.Decimal(18, 8)
+  netMovePoints   Decimal  @db.Decimal(18, 8)
+  trueRange       Decimal  @db.Decimal(18, 8)
+  closeLocation   Float
+  efficiencyRatio Float
+  structure       String // "trend" | "range" | "chop"
+  volRegime       String? // "low" | "normal" | "high"
+  atrPercentile   Float?
+  gapPoints       Decimal? @db.Decimal(18, 8)
+  gapAtr          Float?
+  gapClass        String? // "gapUp" | "gapDown" | "flat"
+  econHigh        Int      @default(0) // count of high-impact econ events that day
+  econMed         Int      @default(0)
+  econFlags       String[] // short labels of the high-impact events (e.g. "US: FOMC Rate Statement")
+  computedAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([structure])
+  @@map("day_type")
+}

@@ -1,0 +1,51 @@
+/* Reports: CUSUM / rolling-expectancy edge-decay panel. */
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+.verdict {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+}
+.decayed {
+  color: var(--color-negative);
+}
+.improved {
+  color: var(--color-positive);
+}
+.chart {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  margin-bottom: var(--space-3);
+}
+.zero {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+.curveLine {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.marker {
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.markerDown {
+  stroke: var(--color-negative);
+}
+.markerUp {
+  stroke: var(--color-positive);
+}
+.axis {
+  fill: var(--color-text-subtle);
+  font-size: 9px;
+}

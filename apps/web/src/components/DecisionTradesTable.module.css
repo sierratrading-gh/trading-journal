@@ -1,0 +1,73 @@
+/* Decision-grouped trades table: the fleet (group) rows and their expanded members.
+   Table frame, .clickable, .num etc. are global primitives; these are the grouping-
+   specific parts only. */
+
+.fleetRow td {
+  font-weight: 600;
+  background: var(--color-surface-sunken);
+}
+
+.chevron {
+  display: inline-block;
+  width: 1.1em;
+  color: var(--color-text-muted);
+  user-select: none;
+}
+
+.fleetBadge {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Expanded members sit visually "inside" their decision. */
+.memberRow td {
+  background: color-mix(in srgb, var(--color-surface-sunken) 40%, transparent);
+}
+
+.memberIndent {
+  padding-left: calc(var(--space-4) + 1.1em);
+}
+
+/* Selection + grouping-correction chrome. */
+.selectionBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.checkCell {
+  width: 1%;
+  text-align: center;
+}
+
+.manualMark {
+  color: var(--color-text-muted);
+}
+
+/* The ✎ affordance on a manually-split singleton — click resets to auto grouping. */
+.manualReset {
+  margin-left: var(--space-2);
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+.manualReset:hover {
+  color: var(--color-text);
+}
+
+.actionRow td {
+  padding: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--color-surface-sunken) 40%, transparent);
+}
+.actionRow button + button {
+  margin-left: var(--space-2);
+}

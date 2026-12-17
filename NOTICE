@@ -1,0 +1,18 @@
+Trading Journal & Analytics Platform
+Copyright 2026 Sierra Trading (legal@sierra.trading)
+
+This software is licensed under the Apache License 2.0 with the "Commons Clause"
+License Condition v1.0 (see the LICENSE file). In short: you may use, copy,
+modify, and self-host it freely — including to support your own trading — but you
+may NOT Sell it (resell, sublicense for a fee, or offer it as a paid product or a
+hosted/SaaS service).
+
+This product bundles or depends on the following third-party software:
+
+  - TradingView Lightweight Charts™
+    https://github.com/tradingview/lightweight-charts
+    Copyright TradingView, Inc., licensed under the Apache License 2.0.
+    Attribution ("Charts by TradingView") is displayed in the chart UI as
+    required by its license.
+
+Any redistribution must retain this NOTICE and the Commons Clause condition.

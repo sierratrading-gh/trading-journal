@@ -1,0 +1,12 @@
+/* Breakdown table: net-P/L value over a proportional data bar */
+.bd-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.bd-bar {
+  height: 4px;
+  min-width: 1px;
+  border-radius: 2px;
+}
