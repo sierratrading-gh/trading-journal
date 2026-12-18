@@ -13,6 +13,7 @@ import { useAccounts, useAnalyticsSummary, useUsedInstruments } from '../hooks/q
 import { useSettings } from '../state/SettingsContext';
 import { useFormat } from '../hooks/useFormat';
 import { AccountMultiSelect } from '../components/AccountMultiSelect';
+import { BrandStamp } from '../components/BrandMark';
 import { SelectMenu } from '../components/SelectMenu';
 import { Stat } from '../components/Stat';
 import { MaskedPnl, Pnl } from '../components/values';
@@ -320,6 +321,8 @@ export function ReportsPage(): JSX.Element {
             <div className="card" data-tour="reports-overview">
               <div className="card-header">
                 <h2>{t('reports.section.overview')} <InfoTip k="info.reports.overview" /></h2>
+                <div className="spacer" />
+                <BrandStamp />
               </div>
               <div className="card-body">
                 <div className="stat-grid">
@@ -351,6 +354,8 @@ export function ReportsPage(): JSX.Element {
               <div className="card">
                 <div className="card-header">
                   <h2>{t('reports.section.equity')} <InfoTip k="info.reports.equity" /></h2>
+                  <div className="spacer" />
+                  <BrandStamp />
                 </div>
                 <div className="card-body">
                   <EquityCurveChart points={summary.data.equity} theme={settings.theme} locale={settings.locale} timeZone={tz} />

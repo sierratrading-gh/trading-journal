@@ -6,6 +6,7 @@ import { useAccounts, useCalendarMonth } from '../hooks/queries';
 import { useFormat } from '../hooks/useFormat';
 import { useSettings } from '../state/SettingsContext';
 import { AccountMultiSelect } from '../components/AccountMultiSelect';
+import { BrandStamp } from '../components/BrandMark';
 import { CockpitPnl, rTotalTitle } from '../components/values';
 import { ErrorState } from '../components/states';
 import { ACCOUNTS_NONE } from './tradesQuery';
@@ -165,8 +166,11 @@ export function CalendarPage(): JSX.Element {
             ))}
           </div>
         )}
+        <div className={styles.calendarCardFooter}>
+          <span className="subtle">{t('calendar.tzNote', { tz })}</span>
+          <BrandStamp />
+        </div>
       </div>
-      <p className={cx('subtle', styles.calendarTzNote)}>{t('calendar.tzNote', { tz })}</p>
     </div>
   );
 }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .bg { fill: #ffffff; stroke: #cbd1da; }
+    .mark { fill: #1a1d24; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #161b22; stroke: #3a424f; }
+      .mark { fill: #e6edf3; }
+    }
+  </style>
+  <rect class="bg" x="1" y="1" width="30" height="30" rx="7" stroke-width="1.5" />
+  <g transform="translate(1.4 1.4) scale(1.22)">
+    <path
+      class="mark"
+      d="M1.5 15.4L7.4 7.2L12 10.5L13.4 8.8L17.1 11.5L22.4 7.8L17 14.4L13.4 11.7L6.6 16.8L10.5 12.2L7.5 10.1Z"
+    />
+  </g>
+</svg>

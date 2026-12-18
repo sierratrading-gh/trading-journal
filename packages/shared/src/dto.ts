@@ -1131,6 +1131,12 @@ export interface CalendarDayStatsDto {
   largestWin: number;
   /** Most negative trade P/L (<= 0). */
   largestLoss: number;
+  /** Highest single-trade P/L across all closed trades (may be negative on an all-red day); null when no trades. */
+  maxTradePnl: number | null;
+  /** Lowest single-trade P/L across all closed trades (may be positive on an all-green day); null when no trades. */
+  minTradePnl: number | null;
+  /** Trailing consecutive wins (> 0) or losses (< 0) in close order; 0 when no trades or last trade was a scratch. */
+  currentStreak: number;
   avgWin: number;
   /** Mean losing-trade P/L (<= 0). */
   avgLoss: number;
@@ -1159,6 +1165,8 @@ export interface CalendarDayStatsDto {
    * market data, so `excursionTrades` says how many of `tradeCount` they were drawn from.
    */
   maxMfeUsd: number | null;
+  /** Mean peak unrealized profit across closed trades with excursion data (gross, account currency); null when none. */
+  avgMfeUsd: number | null;
   maxMaeUsd: number | null;
   /** Trades that carried excursion data (the coverage behind the two extremes). */
   excursionTrades: number;

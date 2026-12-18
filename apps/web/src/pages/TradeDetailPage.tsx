@@ -8,6 +8,7 @@ import { useFormat } from '../hooks/useFormat';
 import { useSettings } from '../state/SettingsContext';
 import { usePrivacy } from '../state/PrivacyContext';
 import { TradeChart } from '../components/TradeChart';
+import { BrandStamp } from '../components/BrandMark';
 import { chartEmptyMessage } from '../components/chartEmpty';
 import { IntervalSelector } from '../components/IntervalSelector';
 import { TradeTagsHeader } from '../components/TradeTagsHeader';
@@ -156,7 +157,7 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
                 </div>
               )}
             </div>
-            <div className="card-body" style={{ position: 'relative' }}>
+            <div className="card-body">
               {marketData.bars.length > 0 ? (
                 <>
                   <TradeChart
@@ -172,7 +173,8 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
                     timeZone={settings.displayTimezone}
                     chartColors={settings.chartColors}
                   />
-                  <div className="chart-attribution">
+                  <div className="chart-attribution-bar">
+                    <BrandStamp />
                     <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
                       {t('detail.chart.attribution')}
                     </a>

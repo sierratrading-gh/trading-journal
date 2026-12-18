@@ -80,6 +80,10 @@ describe('computeCalendarDay', () => {
     expect(stats.maxRunDown).toBe(0);
     expect(stats.profitFactor).toBeNull();
     expect(stats.winRate).toBe(0);
+    expect(stats.maxTradePnl).toBeNull();
+    expect(stats.minTradePnl).toBeNull();
+    expect(stats.currentStreak).toBe(0);
+    expect(stats.avgMfeUsd).toBeNull();
   });
 
   it('monotonic up: run-up is the total, run-down is zero, no profit factor', () => {
@@ -89,6 +93,10 @@ describe('computeCalendarDay', () => {
     expect(stats.maxRunUp).toBe(150);
     expect(stats.maxRunDown).toBe(0);
     expect(stats.profitFactor).toBeNull(); // no losses
+    expect(stats.expectancy).toBe(75);
+    expect(stats.maxTradePnl).toBe(100);
+    expect(stats.minTradePnl).toBe(50);
+    expect(stats.currentStreak).toBe(2);
     expect(curve.map((p) => p.cumulativePnl)).toEqual([100, 150]);
   });
 
@@ -100,6 +108,10 @@ describe('computeCalendarDay', () => {
     expect(stats.maxRunDown).toBe(100);
     expect(stats.grossLoss).toBe(100);
     expect(stats.largestLoss).toBe(-60);
+    expect(stats.expectancy).toBe(-50);
+    expect(stats.maxTradePnl).toBe(-40);
+    expect(stats.minTradePnl).toBe(-60);
+    expect(stats.currentStreak).toBe(-2);
   });
 
   it('up-then-down: captures both the peak and the give-back', () => {
@@ -108,6 +120,10 @@ describe('computeCalendarDay', () => {
     expect(stats.maxRunDown).toBe(30);
     expect(stats.profitFactor).toBeCloseTo(100 / 30, 6);
     expect(stats.winRate).toBe(0.5);
+    expect(stats.expectancy).toBe(35);
+    expect(stats.maxTradePnl).toBe(100);
+    expect(stats.minTradePnl).toBe(-30);
+    expect(stats.currentStreak).toBe(-1);
   });
 
   it('down-then-up: run-down precedes the recovery', () => {
@@ -152,6 +168,7 @@ describe('computeCalendarDay', () => {
       trade(-5, 2, { mfeUsd: 30, maeUsd: 260 }),
     ]);
     expect(stats.maxMfeUsd).toBe(120);
+    expect(stats.avgMfeUsd).toBe(75);
     expect(stats.maxMaeUsd).toBe(260);
     expect(stats.excursionTrades).toBe(2);
   });
@@ -159,10 +176,11 @@ describe('computeCalendarDay', () => {
   it('excludes trades without excursion data rather than counting them as zero', () => {
     const { stats } = computeCalendarDay([
       trade(10, 1, { mfeUsd: 120, maeUsd: 40 }),
-      // No market data for this one — it must not drag the extremes toward 0.
+      // No market data for this one — it must not drag the extremes or mean toward 0.
       trade(-80, 2),
     ]);
     expect(stats.maxMfeUsd).toBe(120);
+    expect(stats.avgMfeUsd).toBe(120);
     expect(stats.maxMaeUsd).toBe(40);
     expect(stats.excursionTrades).toBe(1);
     expect(stats.tradeCount).toBe(2);
@@ -171,8 +189,19 @@ describe('computeCalendarDay', () => {
   it('reports null extremes when no trade carried excursion data', () => {
     const { stats } = computeCalendarDay([trade(10, 1), trade(-5, 2)]);
     expect(stats.maxMfeUsd).toBeNull();
+    expect(stats.avgMfeUsd).toBeNull();
     expect(stats.maxMaeUsd).toBeNull();
     expect(stats.excursionTrades).toBe(0);
+  });
+
+  it('tracks currentStreak in close order and resets it on a scratch', () => {
+    // Out-of-order input: closes chronologically as -50, +40, +80 → 2W streak.
+    expect(
+      computeCalendarDay([trade(80, 300), trade(-50, 100), trade(40, 200)]).stats.currentStreak,
+    ).toBe(2);
+    // Ending on a scratch clears the streak; a win after a scratch starts at 1.
+    expect(computeCalendarDay([trade(50, 1), trade(0, 2)]).stats.currentStreak).toBe(0);
+    expect(computeCalendarDay([trade(50, 1), trade(0, 2), trade(30, 3)]).stats.currentStreak).toBe(1);
   });
 
   it('sums R over the trades that have a risk denominator', () => {

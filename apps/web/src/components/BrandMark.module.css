@@ -1,0 +1,20 @@
+/* Subtle monochrome attribution stamp for screenshot-heavy cards and charts. */
+.brand-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  color: var(--color-text-subtle);
+  opacity: 0.75;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: opacity var(--transition), color var(--transition);
+}
+.brand-stamp:hover {
+  opacity: 1;
+  color: var(--color-text-muted);
+  text-decoration: underline;
+}

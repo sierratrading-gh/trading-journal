@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '../state/SettingsContext';
 import { useServerEvents } from '../hooks/useServerEvents';
+import { BRAND_DOMAIN, BRAND_NAME, BRAND_REPO_URL, BRAND_URL, SierraMark } from './BrandMark';
 import { PrivacyMenu } from './PrivacyMenu';
 import { TourMenu } from './TourMenu';
 import { OnboardingWizard } from './OnboardingWizard';
@@ -36,7 +37,25 @@ export function Layout(): JSX.Element {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div className="app-brand">{t('app.title')}</div>
+        <div className="app-brand">
+          <Link to="/" className="app-brand-mark" onClick={closeMenu} aria-label={t('app.title')}>
+            <SierraMark size={24} />
+          </Link>
+          <div className="app-brand-text">
+            <Link to="/" className="app-brand-title" onClick={closeMenu}>
+              {t('app.title')}
+            </Link>
+            <a
+              href={BRAND_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="app-brand-by"
+              title={t('brand.visitWebsite')}
+            >
+              {t('brand.byDomain', { domain: BRAND_DOMAIN })}
+            </a>
+          </div>
+        </div>
         <nav id="app-nav" className={`app-nav${menuOpen ? ' app-nav--open' : ''}`} data-tour="app-nav">
           <NavLink to="/cockpit" className={navClass} onClick={closeMenu}>
             {t('nav.cockpit')}
@@ -108,6 +127,32 @@ export function Layout(): JSX.Element {
       <main className={`app-main${wide ? ' app-main--wide' : ''}`}>
         <Outlet />
       </main>
+      <footer className={`app-footer${wide ? ' app-footer--wide' : ''}`}>
+        <span className="app-footer-brand">
+          <SierraMark size={15} />
+          <span>{t('app.title')}</span>
+          <span className="app-footer-sep" aria-hidden="true">
+            ·
+          </span>
+          <span>
+            {t('brand.by')}{' '}
+            <a href={BRAND_URL} target="_blank" rel="noopener noreferrer">
+              {BRAND_NAME}
+            </a>
+          </span>
+        </span>
+        <span className="app-footer-links">
+          <a href={BRAND_URL} target="_blank" rel="noopener noreferrer">
+            {BRAND_DOMAIN}
+          </a>
+          <span className="app-footer-sep" aria-hidden="true">
+            ·
+          </span>
+          <a href={BRAND_REPO_URL} target="_blank" rel="noopener noreferrer">
+            {t('brand.github')}
+          </a>
+        </span>
+      </footer>
       <OnboardingWizard />
       <TourOverlay />
     </div>

@@ -2115,6 +2115,13 @@ function SessionStats({ session }: { session: CockpitSessionDto }): JSX.Element 
   const st = session.stats;
   const cur = session.currency ?? 'USD';
   const dateLabel = sessionDateLabel(session.tradingDate, settings.locale);
+  const execScore = session.executionScore;
+  const execScoreTitle = execScore
+    ? execScore.components
+        .map((c) => `${t(`cockpit.execScore.component.${c.key}`)}: ${c.score}`)
+        .join(' · ')
+    : undefined;
+  const streak = st.currentStreak ?? 0;
   // Excursion needs market data, so the extremes can be drawn from a subset of the closed
   // trades — flag the shortfall inline rather than let a partial max read as the session's.
   const coverage =
@@ -2141,11 +2148,61 @@ function SessionStats({ session }: { session: CockpitSessionDto }): JSX.Element 
                 rTitle={rTotalTitle(t, sessionEstimatedCount(session.trades))}
               />
             } />
+          <Stat
+            label={t('cockpit.stat.processScore')}
+            node={
+              execScore ? (
+                <span className={SCORE_TIER_CLASS[scoreTier(execScore.grade)]} title={execScoreTitle}>
+                  {execScore.score} {execScore.grade}
+                </span>
+              ) : (
+                <Dash />
+              )
+            }
+          />
           <Stat label={t('cockpit.stat.trades')} value={f.number(st.tradeCount)} />
+          <Stat
+            label={t('cockpit.stat.currentStreak')}
+            node={
+              streak > 0 ? (
+                <span className="pnl-positive">{t('cockpit.stat.streakWin', { count: streak })}</span>
+              ) : streak < 0 ? (
+                <span className="pnl-negative">{t('cockpit.stat.streakLoss', { count: -streak })}</span>
+              ) : (
+                <Dash />
+              )
+            }
+          />
           <Stat label={t('cockpit.stat.winRate')} value={f.percent(st.winRate)} />
           <Stat
             label={t('cockpit.stat.profitFactor')}
             value={st.profitFactor != null ? f.number(st.profitFactor, 2) : '—'}
+          />
+          <Stat
+            label={t('cockpit.stat.avgTradePnl')}
+            node={st.tradeCount > 0 ? <CockpitPnl value={st.expectancy} currency={cur} /> : <Dash />}
+          />
+          <Stat
+            label={t('cockpit.stat.avgMfe')}
+            info="info.cockpit.avgMfe"
+            node={
+              st.avgMfeUsd != null ? (
+                <>
+                  <CockpitPnl value={st.avgMfeUsd} currency={cur} />
+                  {coverage}
+                </>
+              ) : (
+                <Dash />
+              )
+            }
+          />
+          <Stat
+            label={t('cockpit.stat.maxTradePnl')}
+            node={st.maxTradePnl != null ? <CockpitPnl value={st.maxTradePnl} currency={cur} /> : <Dash />}
+          />
+          <Stat
+            label={t('cockpit.stat.minTradePnl')}
+            node={st.minTradePnl != null ? <CockpitPnl value={st.minTradePnl} currency={cur} /> : <Dash />}
           />
           <Stat label={t('cockpit.stat.runUp')} node={<CockpitPnl value={st.maxRunUp} currency={cur} />} />
           <Stat label={t('cockpit.stat.runDown')} node={<CockpitPnl value={-st.maxRunDown} currency={cur} />} />

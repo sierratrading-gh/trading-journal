@@ -350,21 +350,22 @@ table.data th.num {
   width: 100%;
   height: 420px;
 }
-.chart-attribution {
-  position: absolute;
-  bottom: 4px;
-  right: 8px;
+.chart-attribution-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
   font-size: var(--font-size-xs);
   color: var(--color-text-subtle);
-  z-index: 2;
-  pointer-events: none;
 }
-.chart-attribution a {
+.chart-attribution-bar a {
   color: inherit;
   text-decoration: none;
-  pointer-events: auto;
+  transition: color var(--transition);
 }
-.chart-attribution a:hover {
+.chart-attribution-bar a:hover {
+  color: var(--color-text-muted);
   text-decoration: underline;
 }
 .chart-empty {

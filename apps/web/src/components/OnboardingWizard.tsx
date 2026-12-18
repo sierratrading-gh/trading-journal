@@ -4,6 +4,7 @@ import { AI_PROVIDERS, LOCALES, type AiProviderId, type Locale, type UpdateSetti
 import { api } from '../api/client';
 import { useSettings } from '../state/SettingsContext';
 import { useToast } from '../state/ToastContext';
+import { BRAND_DOMAIN, BRAND_URL, SierraMark } from './BrandMark';
 import { cx } from '../utils/cx';
 import styles from './OnboardingWizard.module.css';
 
@@ -166,7 +167,21 @@ export function OnboardingWizard(): JSX.Element | null {
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label={t('onboarding.title')}>
       <div className={styles.modal}>
         <div className={styles.header}>
-          <h2>{t('onboarding.title')}</h2>
+          <div className={styles.brandHeader}>
+            <SierraMark size={24} className={styles.brandMark} />
+            <div className={styles.brandText}>
+              <h2>{t('onboarding.title')}</h2>
+              <a
+                href={BRAND_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={styles.brandSub}
+                title={t('brand.visitWebsite')}
+              >
+                {t('brand.byDomain', { domain: BRAND_DOMAIN })}
+              </a>
+            </div>
+          </div>
           <span className="spacer" />
           <button type="button" className="btn btn-sm" disabled={saving} onClick={() => void skip()}>
             {t('onboarding.skip')}

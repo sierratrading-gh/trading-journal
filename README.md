@@ -1,5 +1,7 @@
 # Trading Journal
 
+> Built by **[Sierra Trading](https://sierra.trading)** · Free to self-host (source-available under Apache-2.0 + Commons Clause)
+
 A self-hosted trading journal and analytics platform for futures traders. Import
 your trade fills (via browser CSV/TSV upload or modular trade-activity providers),
 reconstruct every flat-to-flat trade, sync market bars from modular providers
@@ -658,7 +660,7 @@ makes it so). In plain terms:
 - ❌ You may **not Sell it**: no reselling, sublicensing for a fee, or offering
   it as a paid product or hosted/SaaS service.
 
-The copyright holder (Sierra Trading) retains all rights and may license it
+The copyright holder ([Sierra Trading](https://sierra.trading)) retains all rights and may license it
 commercially.
 
 ### Third-party attribution

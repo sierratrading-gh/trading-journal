@@ -13,6 +13,7 @@ import { calendarDayQuery, useCalendarDay, useCalendarMonth, useTrades } from '.
 import { useSettings } from '../state/SettingsContext';
 import { useFormat } from '../hooks/useFormat';
 import { DayExecutionsChart } from '../components/DayExecutionsChart';
+import { BrandStamp } from '../components/BrandMark';
 import { DayReadinessCard } from '../components/DayReadinessCard';
 import { DayEmotionsCard } from '../components/DayEmotionsCard';
 import { DayNotesCard } from '../components/DayNotesCard';
@@ -231,7 +232,7 @@ export function CalendarDayPage(): JSX.Element {
                       </div>
                     )}
                   </div>
-                  <div className="card-body" style={{ position: 'relative' }}>
+                  <div className="card-body">
                     {selected && selected.markers.length > 0 ? (
                       <>
                         <DayExecutionsChart
@@ -244,7 +245,8 @@ export function CalendarDayPage(): JSX.Element {
                           timeZone={settings.displayTimezone}
                           chartColors={settings.chartColors}
                         />
-                        <div className="chart-attribution">
+                        <div className="chart-attribution-bar">
+                          <BrandStamp />
                           <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">
                             {t('detail.chart.attribution')}
                           </a>
@@ -260,6 +262,8 @@ export function CalendarDayPage(): JSX.Element {
                 <div className="card">
                   <div className="card-header">
                     <h2>{t('calendar.day.stats')}</h2>
+                    <div className="spacer" />
+                    <BrandStamp />
                   </div>
                   <div className="card-body">
                     <div className="stat-grid">

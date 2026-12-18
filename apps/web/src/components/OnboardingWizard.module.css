@@ -34,6 +34,37 @@
 .header h2 {
   margin: 0;
   font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.brandHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.brandMark {
+  color: var(--color-text);
+  flex-shrink: 0;
+}
+
+.brandText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.brandSub {
+  font-size: var(--font-size-xs);
+  line-height: 1.15;
+  color: var(--color-text-subtle);
+  text-decoration: none;
+  transition: color var(--transition);
+}
+
+.brandSub:hover {
+  color: var(--color-text-muted);
+  text-decoration: underline;
 }
 
 .steps {

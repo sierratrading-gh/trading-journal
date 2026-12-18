@@ -113,10 +113,15 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
   let totalFees = 0;
   let largestWin = 0;
   let largestLoss = 0;
-  // Excursion extremes over the trades that carried market data (both values are written
+  let maxTradePnl: number | null = null;
+  let minTradePnl: number | null = null;
+  let currentStreak = 0;
+  // Excursion extremes + mean over the trades that carried market data (both values are written
   // together, so one count is the coverage for both).
   let maxMfeUsd: number | null = null;
   let maxMaeUsd: number | null = null;
+  let mfeSum = 0;
+  let mfeCount = 0;
   let excursionTrades = 0;
   // The day's R total, SIZE-WEIGHTED: each trade contributes `rMultiple × qty`, not its
   // bare R. Per-trade R divides by size so trades of different size compare fairly — but
@@ -139,21 +144,32 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
     totalCommission += t.commission;
     totalFees += t.fees;
 
+    maxTradePnl = maxTradePnl === null ? t.pnl : Math.max(maxTradePnl, t.pnl);
+    minTradePnl = minTradePnl === null ? t.pnl : Math.min(minTradePnl, t.pnl);
+
     if (t.pnl > 0) {
       wins += 1;
       grossProfit += t.pnl;
       if (t.pnl > largestWin) largestWin = t.pnl;
+      currentStreak = currentStreak > 0 ? currentStreak + 1 : 1;
     } else if (t.pnl < 0) {
       losses += 1;
       grossLoss += -t.pnl;
       if (t.pnl < largestLoss) largestLoss = t.pnl;
+      currentStreak = currentStreak < 0 ? currentStreak - 1 : -1;
+    } else {
+      currentStreak = 0;
     }
 
     const mfe = t.mfeUsd ?? null;
     const mae = t.maeUsd ?? null;
     if (mfe !== null || mae !== null) {
       excursionTrades += 1;
-      if (mfe !== null) maxMfeUsd = maxMfeUsd === null ? mfe : Math.max(maxMfeUsd, mfe);
+      if (mfe !== null) {
+        maxMfeUsd = maxMfeUsd === null ? mfe : Math.max(maxMfeUsd, mfe);
+        mfeSum += mfe;
+        mfeCount += 1;
+      }
       if (mae !== null) maxMaeUsd = maxMaeUsd === null ? mae : Math.max(maxMaeUsd, mae);
     }
 
@@ -191,6 +207,9 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
       profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
       largestWin: round2(largestWin),
       largestLoss: round2(largestLoss),
+      maxTradePnl: maxTradePnl === null ? null : round2(maxTradePnl),
+      minTradePnl: minTradePnl === null ? null : round2(minTradePnl),
+      currentStreak,
       avgWin: wins ? round2(grossProfit / wins) : 0,
       avgLoss: losses ? round2(-grossLoss / losses) : 0,
       expectancy: tradeCount ? round2(netPnl / tradeCount) : 0,
@@ -200,6 +219,7 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
       maxRunUp: round2(maxRunUp),
       maxRunDown: round2(maxRunDown),
       maxMfeUsd: maxMfeUsd === null ? null : round2(maxMfeUsd),
+      avgMfeUsd: mfeCount > 0 ? round2(mfeSum / mfeCount) : null,
       maxMaeUsd: maxMaeUsd === null ? null : round2(maxMaeUsd),
       excursionTrades,
       totalVolume,
