@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -11,7 +11,9 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import {
+  aggregateBars,
   CHART_COLOR_CSS_VARS,
+  fitChartIntervalSeconds,
   markerColorRole,
   precisionFromTick,
   type BarDto,
@@ -59,9 +61,52 @@ export function TradeChart(props: Props): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
+  const visibleWindow = useMemo(() => {
+    if (bars.length === 0) return null;
+    const first = bars[0]!.time;
+    const last = bars[bars.length - 1]!.time;
+    // Context padding around the trade window: at least ~20 bars on each side (so
+    // coarser intervals aren't cramped against the chart edge) or 30% of the
+    // trade's own duration, whichever is larger. Clamped to the fetched data below.
+    const isOpen = tradeWindow.to == null;
+    const dur = (tradeWindow.to ?? last) - tradeWindow.from;
+    // An open trade has no exit yet, so its held duration (last − entry) can be tiny
+    // for a just-entered position — the default padding then collapses the view onto
+    // the entry candle. Give open trades a generous fixed context (~120 bars before
+    // entry) so the run-up into the live position stays visible.
+    const pad = isOpen
+      ? Math.max(intervalSec * 120, Math.round(dur * 0.3))
+      : Math.max(intervalSec * 20, Math.round(dur * 0.3));
+
+    const from =
+      view === 'session' && sessionWindow ? sessionWindow.from : Math.max(first, tradeWindow.from - pad);
+    const to =
+      view === 'session' && sessionWindow
+        ? sessionWindow.to
+        : Math.min(last, (tradeWindow.to ?? last) + pad);
+    return { from, to };
+  }, [bars, view, tradeWindow, sessionWindow, intervalSec]);
+
+  // Lightweight Charts clamps zoom-out at minBarSpacing (0.5 px), so a ~1,200 px
+  // chart can show at most ~2,200 bars. Auto-coarsen for the current view when
+  // the requested range exceeds that budget (e.g. "Full session" or a multi-hour
+  // trade at 1s) without mutating the user's saved interval preference.
+  const { displayBars, displayIntervalSec } = useMemo(() => {
+    if (!visibleWindow || bars.length === 0) {
+      return { displayBars: bars, displayIntervalSec: intervalSec };
+    }
+    const width = containerRef.current?.clientWidth || 1000;
+    const maxVisibleBars = Math.max(200, Math.floor((width - 80) / 0.5));
+    const fitted = fitChartIntervalSeconds(bars, intervalSec, visibleWindow.from, visibleWindow.to, maxVisibleBars);
+    if (fitted <= intervalSec) {
+      return { displayBars: bars, displayIntervalSec: intervalSec };
+    }
+    return { displayBars: aggregateBars(bars, fitted), displayIntervalSec: fitted };
+  }, [bars, intervalSec, visibleWindow]);
+
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || bars.length === 0) return;
+    if (!el || displayBars.length === 0) return;
 
     const timeFmt = (ts: number): string =>
       new Intl.DateTimeFormat(locale, {
@@ -87,7 +132,7 @@ export function TradeChart(props: Props): JSX.Element {
       timeScale: {
         borderColor: cssVar('--color-chart-grid'),
         timeVisible: true,
-        secondsVisible: intervalSec < 60,
+        secondsVisible: displayIntervalSec < 60,
         tickMarkFormatter: (ts: Time) => timeFmt(ts as number),
       },
       localization: { timeFormatter: (ts: Time) => timeFmt(ts as number) },
@@ -103,14 +148,15 @@ export function TradeChart(props: Props): JSX.Element {
       priceFormat: { type: 'price', minMove: tickSize, precision: precisionFromTick(tickSize) },
     });
     series.setData(
-      bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })),
+      displayBars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })),
     );
 
     // Snap each execution onto the bar it falls in — bars are bucketed to
-    // intervalSec (floor(time/interval)*interval), so a raw fill time landing
+    // displayIntervalSec (floor(time/interval)*interval), so a raw fill time landing
     // between buckets makes Lightweight Charts insert a phantom column for the
     // marker instead of drawing it on the candle where the fill happened.
-    const toBucket = (t: number): UTCTimestamp => (Math.floor(t / intervalSec) * intervalSec) as UTCTimestamp;
+    const toBucket = (t: number): UTCTimestamp =>
+      (Math.floor(t / displayIntervalSec) * displayIntervalSec) as UTCTimestamp;
     const seriesMarkers: SeriesMarker<Time>[] = markers
       .map((m) => ({
         time: toBucket(m.time),
@@ -127,33 +173,13 @@ export function TradeChart(props: Props): JSX.Element {
       chart.remove();
       chartRef.current = null;
     };
-  }, [bars, markers, theme, locale, timeZone, tickSize, intervalSec, chartColors, hideExecutionLabels]);
+  }, [displayBars, markers, theme, locale, timeZone, tickSize, displayIntervalSec, chartColors, hideExecutionLabels]);
 
   // Apply the selected zoom window (kept separate so toggling doesn't rebuild the chart).
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || bars.length === 0) return;
-    const first = bars[0]!.time;
-    const last = bars[bars.length - 1]!.time;
-    // Context padding around the trade window: at least ~20 bars on each side (so
-    // coarser intervals aren't cramped against the chart edge) or 30% of the
-    // trade's own duration, whichever is larger. Clamped to the fetched data below.
-    const isOpen = tradeWindow.to == null;
-    const dur = (tradeWindow.to ?? last) - tradeWindow.from;
-    // An open trade has no exit yet, so its held duration (last − entry) can be tiny
-    // for a just-entered position — the default padding then collapses the view onto
-    // the entry candle. Give open trades a generous fixed context (~120 bars before
-    // entry) so the run-up into the live position stays visible.
-    const pad = isOpen
-      ? Math.max(intervalSec * 120, Math.round(dur * 0.3))
-      : Math.max(intervalSec * 20, Math.round(dur * 0.3));
-
-    const from =
-      view === 'session' && sessionWindow ? sessionWindow.from : Math.max(first, tradeWindow.from - pad);
-    const to =
-      view === 'session' && sessionWindow
-        ? sessionWindow.to
-        : Math.min(last, (tradeWindow.to ?? last) + pad);
+    if (!chart || !visibleWindow || displayBars.length === 0) return;
+    const { from, to } = visibleWindow;
 
     // Defer to the next frame so autoSize has measured the container first —
     // otherwise setVisibleRange can run against a 0-width chart and be dropped,
@@ -171,12 +197,10 @@ export function TradeChart(props: Props): JSX.Element {
     // its default right-edge view, so the trade window must be re-applied after
     // any rebuild (e.g. toggling the theme), not only when the view changes.
   }, [
-    view,
-    bars,
+    visibleWindow,
+    displayBars,
     markers,
-    tradeWindow,
-    sessionWindow,
-    intervalSec,
+    displayIntervalSec,
     theme,
     locale,
     timeZone,

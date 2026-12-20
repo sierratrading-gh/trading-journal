@@ -83,6 +83,50 @@ export function aggregateBars(bars: readonly BarDto[], intervalSec: number): Bar
 }
 
 /**
+ * Choose the finest chart interval (>= `baseIntervalSec`) whose bar count in
+ * `[from, to]` fits within `maxVisibleBars`.
+ *
+ * Lightweight Charts clamps zoom-out via `minBarSpacing` (default 0.5 px), so
+ * requesting a 55k-bar 1s session on a ~1,200 px chart silently clamps to the
+ * right edge. Coarsening the displayed bars for that view lets the full range
+ * render without changing the user's saved interval preference.
+ */
+export function fitChartIntervalSeconds(
+  bars: readonly BarDto[],
+  baseIntervalSec: number,
+  from: number,
+  to: number,
+  maxVisibleBars: number,
+): number {
+  if (bars.length === 0 || maxVisibleBars <= 0) return baseIntervalSec;
+
+  let inRangeCount = 0;
+  for (const b of bars) {
+    if (b.time >= from && b.time <= to) inRangeCount++;
+  }
+  if (inRangeCount <= maxVisibleBars) return baseIntervalSec;
+
+  for (const candidate of CHART_INTERVALS) {
+    if (candidate.seconds <= baseIntervalSec) continue;
+    let buckets = 0;
+    let lastBucket = Number.NaN;
+    for (const b of bars) {
+      if (b.time < from) continue;
+      if (b.time > to) break;
+      const bucket = Math.floor(b.time / candidate.seconds) * candidate.seconds;
+      if (bucket !== lastBucket) {
+        buckets++;
+        lastBucket = bucket;
+        if (buckets > maxVisibleBars) break;
+      }
+    }
+    if (buckets <= maxVisibleBars) return candidate.seconds;
+  }
+
+  return Math.max(baseIntervalSec, CHART_INTERVALS[CHART_INTERVALS.length - 1]!.seconds);
+}
+
+/**
  * Decimal places implied by an instrument's tick size, for the chart price scale
  * (0.25 → 2, 0.01 → 2, 1 → 0, 5 → 0). Used with Lightweight Charts'
  * `priceFormat: { minMove: tickSize, precision }` so the axis and crosshair snap

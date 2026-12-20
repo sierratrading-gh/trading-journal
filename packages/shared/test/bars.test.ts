@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   aggregateBars,
+  fitChartIntervalSeconds,
   precisionFromTick,
   chartIntervalSeconds,
   effectiveChartIntervalSeconds,
@@ -58,6 +59,30 @@ describe('chartIntervalSeconds', () => {
     expect(effectiveChartIntervalSeconds('10s', '1m')).toBe(60);
     expect(effectiveChartIntervalSeconds('5m', '1m')).toBe(300);
     expect(effectiveChartIntervalSeconds('1s', '1s')).toBe(1);
+  });
+});
+
+describe('fitChartIntervalSeconds', () => {
+  it('keeps base interval when bars in range already fit', () => {
+    const bars = Array.from({ length: 100 }, (_, i) => b(i, 1, 2, 0.5, 1.5));
+    expect(fitChartIntervalSeconds(bars, 1, 0, 99, 200)).toBe(1);
+  });
+
+  it('coarsens to the smallest interval that fits within maxVisibleBars', () => {
+    // 3,600 1s bars (1 hour):
+    // - 1s -> 3,600 bars (> 1,000)
+    // - 5s -> 720 bars (<= 1,000) -> picks 5s
+    const bars = Array.from({ length: 3600 }, (_, i) => b(i, 1, 2, 0.5, 1.5));
+    expect(fitChartIntervalSeconds(bars, 1, 0, 3599, 1000)).toBe(5);
+    // With a tighter budget of 200 bars: 10s -> 360, 30s -> 120 -> picks 30s
+    expect(fitChartIntervalSeconds(bars, 1, 0, 3599, 200)).toBe(30);
+    // With a budget of 60 bars: 1m -> 60 -> picks 60s
+    expect(fitChartIntervalSeconds(bars, 1, 0, 3599, 60)).toBe(60);
+  });
+
+  it('never returns an interval finer than baseIntervalSec', () => {
+    const bars = Array.from({ length: 100 }, (_, i) => b(i * 60, 1, 2, 0.5, 1.5));
+    expect(fitChartIntervalSeconds(bars, 60, 0, 6000, 50)).toBe(300);
   });
 });
 
