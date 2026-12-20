@@ -10,6 +10,7 @@ import { apiError } from '@trading-journal/shared';
 import { AppModule } from './app.module';
 import { AppConfigService } from './config/app-config.service';
 import { AppExceptionFilter } from './common/app-error';
+import { buildCorsOptions } from './common/cors';
 import { registerLocalSecurity } from './common/local-security';
 
 async function bootstrap(): Promise<void> {
@@ -30,7 +31,7 @@ async function bootstrap(): Promise<void> {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new AppExceptionFilter());
 
-  app.enableCors({ origin: config.webOrigin, credentials: true });
+  app.enableCors(buildCorsOptions(config.webOrigin));
 
   // Production (Docker): serve the built SPA from the same origin as the API, so
   // there is no CORS and SSE streams cleanly (the frontend ships with an empty
