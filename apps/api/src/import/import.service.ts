@@ -63,7 +63,7 @@ export class ImportService {
    * the user confirm columns + source timezone before importing.
    */
   async preview(content: string, templateRaw?: unknown): Promise<ImportPreviewDto> {
-    const suggested = this.templates.suggestFor(content);
+    const suggested = await this.templates.suggestFor(content);
     let applied = suggested;
     if (templateRaw !== undefined) {
       try {
@@ -103,7 +103,7 @@ export class ImportService {
    * template. Unlike `preview`, this sees the entire file, not a head slice.
    */
   async previewAccounts(content: string, templateRaw?: unknown): Promise<ImportAccountsDto> {
-    const suggested = this.templates.suggestFor(content);
+    const suggested = await this.templates.suggestFor(content);
     let applied = suggested;
     if (templateRaw !== undefined) {
       try {
@@ -165,6 +165,7 @@ export class ImportService {
     }
 
     const content = fileBuffer.toString('utf-8');
+    await this.templates.rememberFor(content, template);
     this.queue.enqueue(() => this.runPipeline(batch.id, content, template, accounts));
     return this.toDto(batch, batch.job, []);
   }

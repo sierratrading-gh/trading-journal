@@ -73,6 +73,47 @@ describe('suggestImportTemplate', () => {
     expect(t.options.priceScale).toBe(1);
     expect(t.options.sourceTimezone).toBe('Europe/Madrid');
   });
+
+  it('maps Tradovate Fills CSV side to B/S rather than numeric _action', () => {
+    const headers = [
+      '_id',
+      '_orderId',
+      '_contractId',
+      '_timestamp',
+      '_tradeDate',
+      '_action',
+      '_qty',
+      '_price',
+      '_active',
+      '_accountId',
+      'Fill ID',
+      'Order ID',
+      'Timestamp',
+      'Date',
+      'Account',
+      'B/S',
+      'Quantity',
+      'Price',
+      '_priceFormat',
+      '_priceFormatType',
+      '_tickSize',
+      'Contract',
+      'Product',
+      'Product Description',
+      'commission',
+    ];
+    const t = suggestImportTemplate(headers, headers.join(','));
+    expect(t.options.delimiter).toBe(',');
+    expect(t.options.priceScale).toBe(1);
+    expect(t.mapping.side).toBe('B/S');
+    expect(t.mapping.execTime).toBe('_timestamp');
+    expect(t.mapping.account).toBe('Account');
+    expect(t.mapping.contractSymbol).toBe('Contract');
+    expect(t.mapping.qty).toBe('Quantity');
+    expect(t.mapping.price).toBe('_price');
+    expect(t.mapping.orderId).toBe('_orderId');
+    expect(t.mapping.fillId).toBe('Fill ID');
+  });
 });
 
 describe('parseImportTemplate', () => {

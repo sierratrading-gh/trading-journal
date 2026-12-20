@@ -169,7 +169,7 @@ const HEADER_SYNONYMS: Readonly<Record<Exclude<CanonicalField, 'externalId'>, re
   execTime: ['DateTime', 'FillDateTime', 'TransDateTime', 'FillTime', 'ExecutionTime', 'Time', 'Timestamp'],
   account: ['TradeAccount', 'Account', 'AccountID', 'AccountName', 'AccountNumber'],
   contractSymbol: ['Symbol', 'ContractSymbol', 'Contract', 'Instrument', 'Ticker'],
-  side: ['BuySell', 'Side', 'BuyOrSell', 'Action', 'Direction', 'BS'],
+  side: ['BuySell', 'Side', 'BuyOrSell', 'BS', 'Direction', 'Action'],
   qty: ['Quantity', 'Qty', 'FillQuantity', 'FillQty', 'Size', 'Contracts', 'Shares'],
   price: ['FillPrice', 'Price', 'AvgFillPrice', 'FillAvgPrice', 'ExecutionPrice', 'AveragePrice'],
   orderId: ['ServiceOrderID', 'InternalOrderID', 'OrderID', 'ExchangeOrderID', 'ClientOrderID'],
