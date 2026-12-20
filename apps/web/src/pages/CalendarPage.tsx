@@ -2,10 +2,9 @@ import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { monthGridDates, shiftMonth, tradingDateInTz, type CalendarDayCellDto } from '@trading-journal/shared';
-import { useAccounts, useCalendarMonth } from '../hooks/queries';
+import { useCalendarMonth } from '../hooks/queries';
 import { useFormat } from '../hooks/useFormat';
 import { useSettings } from '../state/SettingsContext';
-import { AccountMultiSelect } from '../components/AccountMultiSelect';
 import { BrandStamp } from '../components/BrandMark';
 import { CockpitPnl, rTotalTitle } from '../components/values';
 import { ErrorState } from '../components/states';
@@ -32,13 +31,7 @@ export function CalendarPage(): JSX.Element {
     ? []
     : (accountsParam ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-  const accounts = useAccounts();
   const monthData = useCalendarMonth(month, accountIds, weekStart, !noneSelected);
-
-  // No account filter means "all accounts" (the API treats an empty list as all),
-  // so the picker shows every account ticked by default; explicit "none" shows none.
-  const allIds = (accounts.data ?? []).map((a) => a.id);
-  const effectiveSelected = noneSelected ? [] : accountIds.length ? accountIds : allIds;
 
   const gridDates = useMemo(() => monthGridDates(month, weekStart), [month, weekStart]);
   const sampleDate = useMemo(
@@ -72,19 +65,10 @@ export function CalendarPage(): JSX.Element {
     setSearchParams(next, { replace: true });
   };
 
-  const setAccounts = (ids: string[]) => {
-    // "All" collapses to no param (absence = all accounts, the clean/shareable
-    // default); explicit "none" becomes the `none` sentinel so the grid empties and a
-    // single account is one tick away.
-    const allSelected = allIds.length > 0 && ids.length >= allIds.length;
-    setParams({
-      accounts: allSelected ? undefined : ids.length === 0 ? ACCOUNTS_NONE : [...ids].sort().join(','),
-    });
-  };
-
   const openDay = (date: string) => {
     const params = new URLSearchParams({ month });
-    if (accountIds.length) params.set('accounts', [...accountIds].sort().join(','));
+    if (noneSelected) params.set('accounts', ACCOUNTS_NONE);
+    else if (accountIds.length) params.set('accounts', [...accountIds].sort().join(','));
     navigate({ pathname: `/calendar/${date}`, search: params.toString() });
   };
 
@@ -116,15 +100,6 @@ export function CalendarPage(): JSX.Element {
       </div>
 
       <div className="toolbar">
-        <div className="field">
-          <label>{t('calendar.filters.accounts')}</label>
-          <AccountMultiSelect
-            accounts={accounts.data ?? []}
-            selected={effectiveSelected}
-            onChange={setAccounts}
-            emptyLabel={t('calendar.filters.allAccounts')}
-          />
-        </div>
         <div className="spacer" style={{ flex: 1 }} />
         <div className={styles.calendarNav}>
           <button className="btn btn-sm" onClick={() => setParams({ month: shiftMonth(month, -1) })}>

@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { groupTradesByDecision, type TradesQuery } from '@trading-journal/shared';
-import { useAccounts, useTrades, useUsedInstruments } from '../hooks/queries';
-import { AccountMultiSelect } from '../components/AccountMultiSelect';
+import { useTrades, useUsedInstruments } from '../hooks/queries';
 import { SelectMenu } from '../components/SelectMenu';
 import { ConfidenceFilter } from '../components/ConfidenceFilter';
 import { TradesTable } from '../components/TradesTable';
@@ -32,13 +31,9 @@ export function TradesPage(): JSX.Element {
   // tick a single account, instead of un-ticking the other 35.
   const noneSelected = Array.isArray(query.accountIds) && query.accountIds.length === 0;
 
-  const accounts = useAccounts();
   // Only symbols that actually appear in the trade data — not every seeded future.
   const instruments = useUsedInstruments();
   const trades = useTrades(query, !noneSelected);
-
-  const allIds = (accounts.data ?? []).map((a) => a.id);
-  const effectiveSelected = query.accountIds === undefined ? allIds : query.accountIds;
 
   // Grouped ("by decision") view is a pure client-side presentation over the same
   // cached list — one row per copy-fleet decision, expandable into members. Like the
@@ -115,21 +110,6 @@ export function TradesPage(): JSX.Element {
       </div>
 
       <div className="toolbar" data-tour="trades-toolbar">
-        <div className="field">
-          <label>{t('trades.filters.account')}</label>
-          <AccountMultiSelect
-            accounts={accounts.data ?? []}
-            selected={effectiveSelected}
-            onChange={(ids) => {
-              // All selected ⇒ clear the filter (absent param = "all", URL stays clean);
-              // none selected ⇒ explicit empty filter (show nothing), so picking a single
-              // account is one tick away rather than 35 un-ticks.
-              const allSelected = allIds.length > 0 && ids.length >= allIds.length;
-              setQuery({ accountIds: allSelected ? undefined : ids });
-            }}
-            emptyLabel={t('trades.filters.allAccounts')}
-          />
-        </div>
         <div className="field">
           <label>{t('trades.filters.symbol')}</label>
           <SelectMenu

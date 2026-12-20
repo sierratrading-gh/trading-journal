@@ -12,7 +12,6 @@ import {
 import { useAccounts, useAnalyticsSummary, useUsedInstruments } from '../hooks/queries';
 import { useSettings } from '../state/SettingsContext';
 import { useFormat } from '../hooks/useFormat';
-import { AccountMultiSelect } from '../components/AccountMultiSelect';
 import { BrandStamp } from '../components/BrandMark';
 import { SelectMenu } from '../components/SelectMenu';
 import { Stat } from '../components/Stat';
@@ -155,15 +154,6 @@ export function ReportsPage(): JSX.Element {
     setSearchParams(next, { replace: true });
   };
 
-  const setAccounts = (ids: string[]) => {
-    // "All" clears the param (absence = all accounts); explicit "none" uses the `none`
-    // sentinel so the report empties and a single account is one tick away.
-    const allSelected = allIds.length > 0 && ids.length >= allIds.length;
-    setParams({
-      accounts: allSelected ? undefined : ids.length === 0 ? ACCOUNTS_NONE : [...ids].sort().join(','),
-    });
-  };
-
   const rangeOptions = RANGE_PRESETS.map((r) => ({ value: r, label: t(`reports.range.${r}`) }));
   const symbolOptions = [
     { value: '', label: t('trades.filters.allSymbols') },
@@ -246,15 +236,6 @@ export function ReportsPage(): JSX.Element {
             </div>
           </>
         )}
-        <div className="field">
-          <label>{t('calendar.filters.accounts')}</label>
-          <AccountMultiSelect
-            accounts={accounts.data ?? []}
-            selected={effectiveSelected}
-            onChange={setAccounts}
-            emptyLabel={t('calendar.filters.allAccounts')}
-          />
-        </div>
         <div className="field">
           <label>{t('trades.filters.symbol')}</label>
           <SelectMenu value={symbol} options={symbolOptions} onChange={(v) => setParams({ symbol: v || undefined })} ariaLabel={t('trades.filters.symbol')} />

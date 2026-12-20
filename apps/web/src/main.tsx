@@ -7,6 +7,7 @@ import i18n, { findUntranslatedCodes } from './i18n';
 import { App } from './App';
 import { SettingsProvider } from './state/SettingsContext';
 import { PrivacyProvider } from './state/PrivacyContext';
+import { AccountScopeProvider } from './state/AccountScopeContext';
 import { ToastProvider } from './state/ToastContext';
 import { TourProvider } from './tour/TourContext';
 
@@ -35,9 +36,11 @@ ReactDOM.createRoot(rootEl).render(
         <PrivacyProvider>
           <ToastProvider>
             <BrowserRouter>
-              <TourProvider>
-                <App />
-              </TourProvider>
+              <AccountScopeProvider>
+                <TourProvider>
+                  <App />
+                </TourProvider>
+              </AccountScopeProvider>
             </BrowserRouter>
           </ToastProvider>
         </PrivacyProvider>

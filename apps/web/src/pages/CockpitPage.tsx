@@ -24,6 +24,7 @@ import { api, ApiRequestError } from '../api/client';
 import { useCockpitSession, useTags, useTradeNotes, useUpcomingEconEvents } from '../hooks/queries';
 import { useFormat } from '../hooks/useFormat';
 import { useSettings } from '../state/SettingsContext';
+import { useAccountScope } from '../state/AccountScopeContext';
 import { usePrivacy } from '../state/PrivacyContext';
 import { useToast } from '../state/ToastContext';
 import { useTour } from '../tour/TourContext';
@@ -91,6 +92,7 @@ const GOAL_BADGE_CLASS: Record<GoalOutcome, string | undefined> = {
 
 export function CockpitPage(): JSX.Element {
   const { t } = useTranslation();
+  const { scope: accountScope } = useAccountScope();
   // Optional `?date=` reviews a past session by its start date; default = the live one.
   const [params] = useSearchParams();
   const dateParam = params.get('date') || undefined;
@@ -105,10 +107,17 @@ export function CockpitPage(): JSX.Element {
   // The end-of-day close-session wizard (pre-flight's closing mirror), launched on demand.
   const [closeWizard, setCloseWizard] = useState(false);
 
-  if (session.isLoading) return <LoadingState />;
-  if (session.isError || !session.data) return <ErrorState onRetry={() => void session.refetch()} />;
+  const s = useMemo<CockpitSessionDto | undefined>(() => {
+    const raw = session.data;
+    if (!raw || accountScope === null) return raw;
+    if (accountScope.length === 0) return { ...raw, trades: [] };
+    const selectedSet = new Set(accountScope);
+    return { ...raw, trades: raw.trades.filter((tr) => selectedSet.has(tr.accountId)) };
+  }, [session.data, accountScope]);
 
-  const s = session.data;
+  if (session.isLoading) return <LoadingState />;
+  if (session.isError || !s) return <ErrorState onRetry={() => void session.refetch()} />;
+
   const sessionClosed = s.review?.closedAt != null;
   const showPreflight =
     !closeWizard &&

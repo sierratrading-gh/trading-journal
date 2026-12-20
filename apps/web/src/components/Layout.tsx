@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '../state/SettingsContext';
+import { useAccountScope } from '../state/AccountScopeContext';
 import { useServerEvents } from '../hooks/useServerEvents';
 import { BRAND_DOMAIN, BRAND_NAME, BRAND_REPO_URL, BRAND_URL, SierraMark } from './BrandMark';
+import { GlobalAccountPicker } from './GlobalAccountPicker';
 import { PrivacyMenu } from './PrivacyMenu';
 import { TourMenu } from './TourMenu';
 import { OnboardingWizard } from './OnboardingWizard';
@@ -12,6 +14,7 @@ import { TourOverlay } from '../tour/TourOverlay';
 export function Layout(): JSX.Element {
   const { t } = useTranslation();
   const { settings, update } = useSettings();
+  const { scopedTo } = useAccountScope();
   const location = useLocation();
   useServerEvents(); // toast + refresh on import status changes
 
@@ -57,16 +60,16 @@ export function Layout(): JSX.Element {
           </div>
         </div>
         <nav id="app-nav" className={`app-nav${menuOpen ? ' app-nav--open' : ''}`} data-tour="app-nav">
-          <NavLink to="/cockpit" className={navClass} onClick={closeMenu}>
+          <NavLink to={scopedTo('/cockpit')} className={navClass} onClick={closeMenu}>
             {t('nav.cockpit')}
           </NavLink>
-          <NavLink to="/trades" className={navClass} onClick={closeMenu}>
+          <NavLink to={scopedTo('/trades')} className={navClass} onClick={closeMenu}>
             {t('nav.trades')}
           </NavLink>
-          <NavLink to="/calendar" className={navClass} onClick={closeMenu}>
+          <NavLink to={scopedTo('/calendar')} className={navClass} onClick={closeMenu}>
             {t('nav.calendar')}
           </NavLink>
-          <NavLink to="/reports" className={navClass} onClick={closeMenu}>
+          <NavLink to={scopedTo('/reports')} className={navClass} onClick={closeMenu}>
             {t('nav.reports')}
           </NavLink>
           <NavLink to="/review" className={navClass} onClick={closeMenu}>
@@ -80,6 +83,7 @@ export function Layout(): JSX.Element {
           </NavLink>
         </nav>
         <div className="spacer" />
+        <GlobalAccountPicker />
         <PrivacyMenu />
         <TourMenu />
         <button

@@ -11,6 +11,10 @@ interface Props {
   onChange: (ids: string[]) => void;
   /** Summary text when everything (or nothing) is selected, e.g. "All accounts". */
   emptyLabel: string;
+  /** When true, renders dimmed and inert (e.g. on pages that always show all accounts). */
+  disabled?: boolean;
+  /** Tooltip shown when `disabled` is true. */
+  disabledTitle?: string;
 }
 
 /**
@@ -19,7 +23,14 @@ interface Props {
  * toggles an account and keeps the panel open so several can be picked in one go.
  * Selection is tracked externally (the parent owns the URL/query state).
  */
-export function AccountMultiSelect({ accounts, selected, onChange, emptyLabel }: Props): JSX.Element {
+export function AccountMultiSelect({
+  accounts,
+  selected,
+  onChange,
+  emptyLabel,
+  disabled = false,
+  disabledTitle,
+}: Props): JSX.Element {
   const { t } = useTranslation();
   const { maskAccount } = usePrivacy();
   const [query, setQuery] = useState('');
@@ -85,14 +96,23 @@ export function AccountMultiSelect({ accounts, selected, onChange, emptyLabel }:
   }, [isOpen]);
 
   return (
-    <div className="multiselect">
-      <button type="button" className="multiselect-toggle" {...getToggleButtonProps()}>
+    <div
+      className="multiselect"
+      style={disabled ? { opacity: 0.55 } : undefined}
+      title={disabled ? disabledTitle : undefined}
+    >
+      <button
+        type="button"
+        className="multiselect-toggle"
+        {...getToggleButtonProps({ disabled })}
+        style={disabled ? { cursor: 'not-allowed' } : undefined}
+      >
         <span>{summary}</span>
         <span className="subtle" aria-hidden>
           ▾
         </span>
       </button>
-      <div className="multiselect-panel card" hidden={!isOpen}>
+      <div className="multiselect-panel card" hidden={disabled || !isOpen}>
         <input
           {...getInputProps({ ref: inputRef })}
           className="input multiselect-search"
