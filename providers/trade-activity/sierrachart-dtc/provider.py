@@ -131,6 +131,8 @@ MAX_PENDING_BUFFER = 50_000
 # CME equity-index futures roots whose raw Rithmic/DTC feed in Sierra Chart can report ×100 prices.
 _X100_STANDARD_INDEX_ROOTS = frozenset({"ES", "MES", "NQ", "MNQ", "RTY", "M2K"})
 _X100_DOW_ROOTS = frozenset({"YM", "MYM"})
+# COMEX gold futures roots whose raw Sierra Chart DTC feed can report ×10 prices.
+_X10_GOLD_ROOTS = frozenset({"GC", "MGC"})
 
 _LEADING_BRACKET_TAG_RE = re.compile(r"^(?:\[[^\]]*\]\s*)+")
 _SIM_BRACKET_RE = re.compile(r"^\[(?:sim|m)\]", re.IGNORECASE)
@@ -315,6 +317,8 @@ def clean_dtc_price(
             divisor = 100.0
         elif root in _X100_DOW_ROOTS and abs(val) >= 200_000.0:
             divisor = 100.0
+        elif root in _X10_GOLD_ROOTS and abs(val) >= 15_000.0:
+            divisor = 10.0
         else:
             divisor = 1.0
 

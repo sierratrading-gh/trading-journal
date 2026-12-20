@@ -514,6 +514,9 @@ class SierraChartDtcProviderTest(unittest.TestCase):
         self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(4412500.0, "YMZ26-CBOT"), 44125.0)
         self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(44125.0, "YMZ26-CBOT"), 44125.0)
         self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(2950.4, "GCZ26"), 2950.4)
+        self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(36710.0, "MGCG7.COMEX"), 3671.0)
+        self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(42764.0, "GCZ5.COMEX"), 4276.4)
+        self.assertAlmostEqual(sc_dtc_mod.clean_dtc_price(3671.0, "MGCG7.COMEX"), 3671.0)
         self.assertAlmostEqual(
             sc_dtc_mod.clean_dtc_price(29504.0, "GCZ26", price_scales={"GC": 10.0}),
             2950.4,
