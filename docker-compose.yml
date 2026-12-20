@@ -12,6 +12,8 @@
 # Security: the host port binds strictly to 127.0.0.1 by default (`BIND_HOST=127.0.0.1`)
 # so the journal is never exposed to your LAN/Wi-Fi.
 
+name: trading-journal
+
 services:
   db:
     image: postgres:16
