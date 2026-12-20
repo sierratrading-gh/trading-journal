@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { createPgAdapter } from '../prisma/pg-adapter';
 import {
   DEFAULT_AI_CONFIG,
   DEFAULT_MARKET_DATA_CONFIG,
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   );
 
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+    adapter: createPgAdapter(process.env.DATABASE_URL),
   });
   await prisma.$connect();
 
