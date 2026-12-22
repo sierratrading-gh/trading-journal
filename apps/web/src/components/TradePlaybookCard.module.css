@@ -34,8 +34,8 @@
   margin-top: var(--space-2);
 }
 .suggestChip {
-  border: 1px dashed var(--color-accent, var(--color-border));
-  border-radius: var(--radius-pill);
+  border: 1px dashed var(--color-primary);
+  border-radius: var(--radius-full);
   background: none;
   color: var(--color-text);
   cursor: pointer;
@@ -64,7 +64,7 @@
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-full);
   padding: 0 var(--space-1);
 }
 
@@ -88,19 +88,19 @@
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .toggle button.on.followed {
-  background: var(--color-success, #16a34a);
-  border-color: var(--color-success, #16a34a);
-  color: #fff;
+  background: var(--color-success);
+  border-color: var(--color-success);
+  color: var(--color-status-contrast);
 }
 .toggle button.on.broken {
-  background: var(--color-danger, #dc2626);
-  border-color: var(--color-danger, #dc2626);
-  color: #fff;
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-status-contrast);
 }
 .toggle button.on.na {
   background: var(--color-text-muted);
   border-color: var(--color-text-muted);
-  color: var(--color-bg, #fff);
+  color: var(--color-bg);
 }
 /* Read-only auto status: same look, no interactivity. */
 .static {

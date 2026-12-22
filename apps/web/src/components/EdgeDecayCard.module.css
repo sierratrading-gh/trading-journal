@@ -8,16 +8,16 @@
 }
 .verdict {
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-medium);
+  font-weight: 500;
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
 }
 .decayed {
-  color: var(--color-negative);
+  color: var(--color-pnl-negative);
 }
 .improved {
-  color: var(--color-positive);
+  color: var(--color-pnl-positive);
 }
 .chart {
   width: 100%;
@@ -40,10 +40,10 @@
   stroke-dasharray: 3 3;
 }
 .markerDown {
-  stroke: var(--color-negative);
+  stroke: var(--color-pnl-negative);
 }
 .markerUp {
-  stroke: var(--color-positive);
+  stroke: var(--color-pnl-positive);
 }
 .axis {
   fill: var(--color-text-subtle);

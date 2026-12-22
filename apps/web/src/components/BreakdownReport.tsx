@@ -301,7 +301,7 @@ export function BreakdownReport({
                     return (
                       <tr
                         key={`${g.key}::${sg.key}`}
-                        style={{ background: 'color-mix(in srgb, var(--surface-2) 60%, transparent)' }}
+                        style={{ background: 'color-mix(in srgb, var(--color-surface-sunken) 60%, transparent)' }}
                       >
                         <td style={{ paddingLeft: '32px' }}>
                           <span className="subtle" style={{ marginRight: '6px' }}>↳</span>

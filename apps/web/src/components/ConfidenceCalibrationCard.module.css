@@ -1,7 +1,7 @@
 /* Confidence calibration card — verdict pill + per-level rows with a zero-centred
    expectancy bar (hand-rolled, like the other Reports cards). */
 .verdict {
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-full);
   padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-sm);
   border: 1px solid var(--color-border);

@@ -30,8 +30,8 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--color-warning, #d97706);
-  color: #fff;
+  background: var(--color-warning);
+  color: var(--color-status-contrast);
   font-weight: 700;
   font-size: 0.8rem;
 }

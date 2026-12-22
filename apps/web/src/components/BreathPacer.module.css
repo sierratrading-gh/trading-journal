@@ -24,7 +24,7 @@
 }
 .phase {
   font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-medium);
+  font-weight: 500;
   letter-spacing: 0.02em;
 }
 .count {
@@ -40,7 +40,7 @@
 }
 .doneHeading {
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+  font-weight: 500;
   color: var(--color-text-subtle);
 }
 .plans {

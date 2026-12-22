@@ -210,7 +210,7 @@ export function RollingTrendsCard({
               <path
                 d={pathD}
                 fill="none"
-                stroke="var(--color-accent, #3b82f6)"
+                stroke="var(--color-primary)"
                 strokeWidth="2"
                 strokeLinejoin="round"
                 strokeLinecap="round"

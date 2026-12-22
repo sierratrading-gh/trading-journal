@@ -82,12 +82,12 @@
   font-weight: 500;
 }
 .app-nav a:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
   text-decoration: none;
 }
 .app-nav a.active {
   color: var(--color-text);
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 .app-header .spacer {
   flex: 1;
@@ -204,12 +204,12 @@
   font-size: var(--font-size-sm);
 }
 .settings-nav a:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
   text-decoration: none;
 }
 .settings-nav a.active {
   color: var(--color-text);
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 /* min-width:0 lets wide data tables inside a tab scroll instead of stretching the grid. */
 .settings-content {

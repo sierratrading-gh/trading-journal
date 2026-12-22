@@ -54,7 +54,7 @@
 }
 .buffer-fill {
   height: 100%;
-  background: var(--color-chart-up, var(--color-accent));
+  background: var(--color-chart-up, var(--color-primary));
   transition: width 0.3s ease;
 }
 /* Buffer nearly spent → warn in red. */

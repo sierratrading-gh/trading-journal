@@ -542,7 +542,7 @@ function LocalLlmConfigSection({
           padding: '10px 12px',
           borderRadius: '8px',
           border: '1px solid var(--color-border)',
-          background: 'var(--color-surface-subtle, rgba(128,128,128,0.06))',
+          background: 'var(--color-surface-sunken)',
           fontSize: '0.84rem',
         }}
         className="stack"

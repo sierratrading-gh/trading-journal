@@ -19,7 +19,7 @@
   transition: background var(--transition), border-color var(--transition);
 }
 .btn:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 .btn:focus-visible {
   outline: 2px solid var(--color-focus-ring);
@@ -66,6 +66,11 @@ textarea.input {
 textarea.input {
   resize: none;
 }
+input.input::placeholder,
+textarea.input::placeholder {
+  color: var(--color-text-subtle);
+  opacity: 1;
+}
 select.input:focus-visible,
 input.input:focus-visible,
 textarea.input:focus-visible {
@@ -99,7 +104,7 @@ textarea.input:focus-visible {
   transition: background var(--transition), color var(--transition);
 }
 .segmented button:hover:not(.active) {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
   color: var(--color-text);
 }
 .segmented button + button {
@@ -243,7 +248,7 @@ table.data tbody tr.clickable {
   cursor: pointer;
 }
 table.data tbody tr.clickable:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 table.data td.num,
 table.data th.num {
@@ -458,7 +463,7 @@ table.data th.num {
 }
 .multiselect-toggle:hover,
 .selectmenu-toggle:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 .multiselect-toggle:focus-visible,
 .selectmenu-toggle:focus-visible {
@@ -504,7 +509,7 @@ table.data th.num {
 }
 .multiselect-row:hover,
 .multiselect-row.highlighted {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 .multiselect-row input[type='checkbox'] {
   pointer-events: none;
@@ -551,7 +556,7 @@ table.data th.num {
 }
 .selectmenu-option:hover,
 .selectmenu-option.highlighted {
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 .selectmenu-option.selected {
   font-weight: 600;
@@ -570,7 +575,7 @@ table.data th.num {
 .dropzone:hover,
 .dropzone.drag {
   border-color: var(--color-primary);
-  background: var(--color-surface-sunken);
+  background: var(--color-surface-hover);
 }
 
 /* ---------- Feedback: empty/loading states, progress, spinner ---------- */
@@ -704,5 +709,5 @@ table.data th.num {
   color: var(--color-text-muted);
 }
 .markdown a {
-  color: var(--color-primary);
+  color: var(--color-link);
 }

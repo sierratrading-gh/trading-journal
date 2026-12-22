@@ -388,7 +388,7 @@ function BrokerConnectionsPanel(): JSX.Element {
             </div>
             {conn.lastError && (
               <div className={styles.providerBody}>
-                <span className="subtle" style={{ color: 'var(--danger, #e5534b)', fontSize: '0.82rem' }}>
+                <span className="subtle" style={{ color: 'var(--color-danger)', fontSize: '0.82rem' }}>
                   {conn.lastError}
                 </span>
               </div>

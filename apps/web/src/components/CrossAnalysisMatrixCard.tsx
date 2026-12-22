@@ -104,9 +104,10 @@ export function CrossAnalysisMatrixCard({
         : effectiveMetric === 'profitFactor'
           ? Math.abs(Math.min(val, 5) - 1)
           : Math.abs(val);
-    const alpha = Math.min(0.42, 0.08 + (centered / maxAbs) * 0.34);
+    const pct = Math.round(Math.min(0.42, 0.08 + (centered / maxAbs) * 0.34) * 100);
     const pos = isPositiveMetric(val, effectiveMetric);
-    return pos ? `rgba(34, 197, 94, ${alpha.toFixed(2)})` : `rgba(239, 68, 68, ${alpha.toFixed(2)})`;
+    const token = pos ? 'var(--color-pnl-positive)' : 'var(--color-pnl-negative)';
+    return `color-mix(in srgb, ${token} ${pct}%, transparent)`;
   };
 
   const labelFor = (dim: BreakdownDimension, key: string, fallback: string): string => {

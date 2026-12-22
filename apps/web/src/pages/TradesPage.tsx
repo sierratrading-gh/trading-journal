@@ -278,8 +278,8 @@ export function TradesPage(): JSX.Element {
             alignItems: 'center',
             gap: '10px',
             flexWrap: 'wrap',
-            borderColor: 'var(--warning, #d97706)',
-            background: 'color-mix(in srgb, var(--warning, #d97706) 10%, var(--surface-1))',
+            borderColor: 'var(--color-warning)',
+            background: 'color-mix(in srgb, var(--color-warning) 10%, var(--color-surface))',
           }}
         >
           <span className="badge badge-warning">!</span>
@@ -358,7 +358,7 @@ export function TradesPage(): JSX.Element {
             position: 'sticky',
             top: '8px',
             zIndex: 40,
-            borderColor: 'var(--accent)',
+            borderColor: 'var(--color-primary)',
           }}
         >
           <strong>{t('trades.bulk.selectedCount', { count: selectedTrades.length })}</strong>
