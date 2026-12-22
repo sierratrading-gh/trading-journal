@@ -23,6 +23,7 @@ providers/
     custom-example/          # Copy-paste starter template for custom/broker market-data feeds
   trade-activity/
     sierrachart-dtc/         # Official Sierra Chart DTC Protocol Server client (live fills, stops & backfill)
+    broker-sync/             # Managed multi-broker live trade-activity provider (23 read-only cloud/API adapters)
     csv-watcher/             # Watches a local drop folder for exported CSV/TSV fill files
     custom-example/          # Copy-paste starter template for pushing live fills & order events
 ```
@@ -44,6 +45,7 @@ Available built-in providers:
 - `databento-live` — 1-second same-day + historical CME bars via Databento Live + Historical.
 - `yahoo` — free 1-minute provisional bars from Yahoo Finance (no API key needed; pairs great with `databento-delayed` so today gets an immediate `1m` chart and upgrades automatically to `1s` once settled!).
 - `sierrachart-dtc` — official read-only client for Sierra Chart's built-in **DTC Protocol Server** (`11099`); backfills recent fills and streams live fills + protective stop/bracket events across all accounts (see [`trade-activity/sierrachart-dtc/README.md`](./trade-activity/sierrachart-dtc/README.md)).
+- `broker-sync` — managed multi-broker live sync worker supporting 23 read-only broker and exchange APIs (configured with AES-256-GCM encrypted credentials in **Settings → Data** or the Setup Wizard).
 - `csv-watcher` — watches `CSV_HOST_WATCH_DIR` (default `./data/csv-drop`) for exported fill CSV/TSV files.
 
 ### Option B — Standalone Host Scripts (or Out-of-Repo Plugins)

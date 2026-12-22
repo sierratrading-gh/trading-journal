@@ -147,6 +147,92 @@ class TestTier1BrokerAdapters(unittest.TestCase):
         }
         self.assertEqual(ADAPTERS["tradier"].normalize(trd_raw, _spec("tradier")).fills[0]["contractSymbol"], "MSFT")
 
+    def test_remaining_12_cloud_adapters_normalize(self) -> None:
+        self.assertEqual(len(ADAPTERS), 23)
+
+        self.assertEqual(
+            ADAPTERS["webull"].normalize(
+                {"accounts": [{"accountId": "WB1", "orders": [{"order_id": "1", "status": "FILLED", "symbol": "AAPL", "side": "BUY", "filled_qty": "2", "filled_price": "200", "filled_time": "2026-06-01T13:30:00Z"}]}]},
+                _spec("webull"),
+            ).fills[0]["contractSymbol"],
+            "AAPL",
+        )
+        self.assertEqual(
+            ADAPTERS["public"].normalize(
+                {"accounts": [{"accountId": "PUB1", "transactions": [{"id": "t1", "type": "TRADE", "symbol": "NVDA", "side": "BUY", "quantity": "3", "price": "130", "timestamp": "2026-06-01T13:30:00Z"}]}]},
+                _spec("public"),
+            ).fills[0]["contractSymbol"],
+            "NVDA",
+        )
+        qr = ADAPTERS["questrade"].normalize(
+            {"accounts": [{"number": "Q1", "executions": [{"id": 1, "orderId": 2, "symbol": "SHOP", "side": "Buy", "quantity": 4, "price": 90.0, "timestamp": "2026-06-01T13:30:00Z"}]}], "newRefreshToken": "qr-new"},
+            _spec("questrade"),
+        )
+        self.assertEqual(qr.rotated_credentials, {"refreshToken": "qr-new"})
+        self.assertEqual(
+            ADAPTERS["etrade"].normalize(
+                {"accounts": [{"accountId": "ET1", "transactions": [{"transactionId": 9, "transactionType": "Bought", "transactionDate": 1780320600000, "brokerage": {"quantity": 5, "price": 150, "product": {"symbol": "AMD", "securityType": "EQ"}}}]}]},
+                _spec("etrade"),
+            ).fills[0]["contractSymbol"],
+            "AMD",
+        )
+        self.assertEqual(
+            ADAPTERS["trading212"].normalize(
+                {"account": {"id": 7}, "orders": [{"id": 1, "status": "FILLED", "ticker": "AAPL_US_EQ", "filledQuantity": 2, "fillPrice": 200, "dateExecuted": "2026-06-01T13:30:00Z"}]},
+                _spec("trading212"),
+            ).fills[0]["contractSymbol"],
+            "AAPL",
+        )
+        self.assertEqual(
+            ADAPTERS["okx"].normalize(
+                {"fills": [{"instId": "BTC-USDT-SWAP", "side": "buy", "fillSz": "1", "fillPx": "95000", "ts": "1780320600000", "ordId": "o1", "tradeId": "t1"}]},
+                _spec("okx"),
+            ).fills[0]["contractSymbol"],
+            "BTC-USDT-SWAP",
+        )
+        self.assertEqual(
+            ADAPTERS["kucoin"].normalize(
+                {"fills": [{"symbol": "ETH-USDT", "side": "sell", "size": "1", "price": "3200", "createdAt": 1780320600000, "orderId": "o1", "tradeId": "t1"}]},
+                _spec("kucoin"),
+            ).fills[0]["side"],
+            "sell",
+        )
+        self.assertEqual(
+            ADAPTERS["kraken"].normalize(
+                {"trades": {"T1": {"pair": "XXBTZUSD", "type": "buy", "vol": "0.5", "price": "95000", "time": 1780320600.0, "ordertxid": "O1"}}},
+                _spec("kraken"),
+            ).fills[0]["contractSymbol"],
+            "XXBTZUSD",
+        )
+        self.assertEqual(
+            ADAPTERS["coinbase"].normalize(
+                {"fills": [{"product_id": "BTC-USD", "side": "BUY", "size": "0.1", "price": "95000", "trade_time": "2026-06-01T13:30:00Z", "order_id": "o1", "trade_id": "t1"}]},
+                _spec("coinbase"),
+            ).fills[0]["contractSymbol"],
+            "BTC-USD",
+        )
+        self.assertEqual(
+            ADAPTERS["robinhood-crypto"].normalize(
+                {"orders": [{"id": "rh1", "state": "filled", "symbol": "BTC-USD", "side": "buy", "executions": [{"quantity": "0.05", "effective_price": "95000", "timestamp": "2026-06-01T13:30:00Z"}]}]},
+                _spec("robinhood-crypto"),
+            ).fills[0]["contractSymbol"],
+            "BTC-USD",
+        )
+        self.assertEqual(
+            ADAPTERS["crypto-com"].normalize(
+                {"trades": [{"instrument_name": "BTC_USDT", "side": "BUY", "traded_quantity": "0.1", "traded_price": "95000", "create_time": 1780320600000, "order_id": "o1", "trade_id": "t1"}]},
+                _spec("crypto-com"),
+            ).fills[0]["contractSymbol"],
+            "BTC_USDT",
+        )
+        self.assertEqual(
+            ADAPTERS["gemini"].normalize(
+                {"trades": [{"symbol": "btcusd", "type": "Buy", "amount": "0.1", "price": "95000", "timestampms": 1780320600000, "order_id": "o1", "tid": 1}]},
+                _spec("gemini"),
+            ).fills[0]["contractSymbol"],
+            "BTCUSD",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
