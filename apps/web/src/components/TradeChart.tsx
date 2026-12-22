@@ -6,6 +6,8 @@ import {
   createSeriesMarkers,
   CrosshairMode,
   type IChartApi,
+  type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -43,6 +45,8 @@ interface Props {
   timeZone: string;
   /** User chart colours — rebuild when they change (read live via CSS vars). */
   chartColors: ChartColors;
+  /** Optional replay cutoff timestamp (epoch seconds). When set, hides future bars and fills in-place without rebuilding the chart. */
+  replayCutoffTs?: number | null;
 }
 
 function cssVar(name: string): string {
@@ -55,11 +59,25 @@ function cssVar(name: string): string {
  * axis times render in the display timezone.
  */
 export function TradeChart(props: Props): JSX.Element {
-  const { bars, markers, tradeWindow, sessionWindow, view, tickSize, intervalSec, theme, locale, timeZone, chartColors } =
-    props;
+  const {
+    bars,
+    markers,
+    tradeWindow,
+    sessionWindow,
+    view,
+    tickSize,
+    intervalSec,
+    theme,
+    locale,
+    timeZone,
+    chartColors,
+    replayCutoffTs = null,
+  } = props;
   const { hideExecutionLabels } = usePrivacy();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const markersApiRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
 
   const visibleWindow = useMemo(() => {
     if (bars.length === 0) return null;
@@ -166,19 +184,61 @@ export function TradeChart(props: Props): JSX.Element {
         text: hideExecutionLabels ? '' : `${m.qty}@${m.price}`,
       }))
       .sort((a, b) => (a.time as number) - (b.time as number));
-    createSeriesMarkers(series, seriesMarkers);
+    const markersApi = createSeriesMarkers(series, seriesMarkers);
 
     chartRef.current = chart;
+    seriesRef.current = series;
+    markersApiRef.current = markersApi;
     return () => {
       chart.remove();
       chartRef.current = null;
+      seriesRef.current = null;
+      markersApiRef.current = null;
     };
   }, [displayBars, markers, theme, locale, timeZone, tickSize, displayIntervalSec, chartColors, hideExecutionLabels]);
+
+  // In-place replay slicing: updates bars & markers without rebuilding the chart instance.
+  useEffect(() => {
+    const series = seriesRef.current;
+    const markersApi = markersApiRef.current;
+    if (!series || !markersApi || displayBars.length === 0) return;
+
+    const toBucket = (t: number): UTCTimestamp =>
+      (Math.floor(t / displayIntervalSec) * displayIntervalSec) as UTCTimestamp;
+    const activeBars =
+      replayCutoffTs != null ? displayBars.filter((b) => b.time <= replayCutoffTs) : displayBars;
+    const activeMarkers =
+      replayCutoffTs != null ? markers.filter((m) => m.time <= replayCutoffTs) : markers;
+
+    series.setData(
+      activeBars.map((b) => ({
+        time: b.time as UTCTimestamp,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+      })),
+    );
+    markersApi.setMarkers(
+      activeMarkers
+        .map((m) => ({
+          time: toBucket(m.time),
+          position: m.side === 'buy' ? ('belowBar' as const) : ('aboveBar' as const),
+          shape: m.side === 'buy' ? ('arrowUp' as const) : ('arrowDown' as const),
+          color: cssVar(CHART_COLOR_CSS_VARS[markerColorRole(m.side, m.kind)]),
+          text: hideExecutionLabels ? '' : `${m.qty}@${m.price}`,
+        }))
+        .sort((a, b) => (a.time as number) - (b.time as number)),
+    );
+    if (replayCutoffTs != null) {
+      chartRef.current?.timeScale().scrollToRealTime();
+    }
+  }, [replayCutoffTs, displayBars, markers, displayIntervalSec, hideExecutionLabels]);
 
   // Apply the selected zoom window (kept separate so toggling doesn't rebuild the chart).
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !visibleWindow || displayBars.length === 0) return;
+    if (!chart || !visibleWindow || displayBars.length === 0 || replayCutoffTs != null) return;
     const { from, to } = visibleWindow;
 
     // Defer to the next frame so autoSize has measured the container first —

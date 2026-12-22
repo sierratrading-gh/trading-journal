@@ -13,6 +13,8 @@ import { calendarDayQuery, useCalendarDay, useCalendarMonth, useTrades } from '.
 import { useSettings } from '../state/SettingsContext';
 import { useFormat } from '../hooks/useFormat';
 import { DayExecutionsChart } from '../components/DayExecutionsChart';
+import { ChartReplayControls } from '../components/ChartReplayControls';
+import { computeReplayBounds, type ReplaySpeed } from '../components/chartReplay';
 import { BrandStamp } from '../components/BrandMark';
 import { DayReadinessCard } from '../components/DayReadinessCard';
 import { DayEmotionsCard } from '../components/DayEmotionsCard';
@@ -107,6 +109,17 @@ export function CalendarDayPage(): JSX.Element {
   const [sortBy, setSortBy] = useState<SortKey>('openedAtUtc');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [contractIdx, setContractIdx] = useState(0);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(4);
+  const [replayCursor, setReplayCursor] = useState(0);
+
+  // Close session replay when navigating to another date or switching contracts.
+  useEffect(() => {
+    setReplayOpen(false);
+    setReplayPlaying(false);
+    setReplayCursor(0);
+  }, [date, contractIdx, settings.chartInterval]);
 
   // Build the day's trades query by round-tripping through the URL serializer, so it
   // is byte-identical to what the detail page reconstructs → same React Query cache
@@ -190,6 +203,11 @@ export function CalendarDayPage(): JSX.Element {
           const selected = contracts[Math.min(contractIdx, contracts.length - 1)];
           const intervalSec = effectiveChartIntervalSeconds(settings.chartInterval, selected?.market.resolution);
           const dayBars = selected ? aggregateBars(selected.market.bars, intervalSec) : [];
+          const sessionBounds = computeReplayBounds(dayBars);
+          const sessionReplayCutoffTs =
+            replayOpen && dayBars.length > 0
+              ? (dayBars[Math.min(sessionBounds.endIndex, Math.max(sessionBounds.startIndex, replayCursor))]?.time ?? null)
+              : null;
 
           return (
             <div className="detail-layout">
@@ -213,10 +231,30 @@ export function CalendarDayPage(): JSX.Element {
                     <h2>{t('calendar.day.chart')}</h2>
                     <div className="spacer" style={{ flex: 1 }} />
                     {selected && selected.markers.length > 0 && (
-                      <IntervalSelector
-                        value={settings.chartInterval}
-                        onChange={(k) => void update({ chartInterval: k })}
-                      />
+                      <>
+                        <IntervalSelector
+                          value={settings.chartInterval}
+                          onChange={(k) => void update({ chartInterval: k })}
+                        />
+                        {dayBars.length > 0 && (
+                          <button
+                            type="button"
+                            className={`btn btn-sm${replayOpen ? ' btn-primary' : ''}`}
+                            onClick={() => {
+                              if (replayOpen) {
+                                setReplayOpen(false);
+                                setReplayPlaying(false);
+                              } else {
+                                setReplayCursor(sessionBounds.startIndex);
+                                setReplayPlaying(false);
+                                setReplayOpen(true);
+                              }
+                            }}
+                          >
+                            {replayOpen ? t('replay.active') : t('replay.sessionButton')}
+                          </button>
+                        )}
+                      </>
                     )}
                     {contracts.length > 1 && (
                       <div className="segmented">
@@ -235,6 +273,25 @@ export function CalendarDayPage(): JSX.Element {
                   <div className="card-body">
                     {selected && selected.markers.length > 0 ? (
                       <>
+                        {replayOpen && dayBars.length > 0 && (
+                          <ChartReplayControls
+                            bars={dayBars}
+                            markers={selected.markers}
+                            bounds={sessionBounds}
+                            cursorIndex={replayCursor}
+                            playing={replayPlaying}
+                            speed={replaySpeed}
+                            locale={settings.locale}
+                            timeZone={settings.displayTimezone}
+                            onCursorChange={setReplayCursor}
+                            onPlayingChange={setReplayPlaying}
+                            onSpeedChange={setReplaySpeed}
+                            onExit={() => {
+                              setReplayOpen(false);
+                              setReplayPlaying(false);
+                            }}
+                          />
+                        )}
                         <DayExecutionsChart
                           bars={dayBars}
                           markers={selected.markers}
@@ -244,6 +301,7 @@ export function CalendarDayPage(): JSX.Element {
                           locale={settings.locale}
                           timeZone={settings.displayTimezone}
                           chartColors={settings.chartColors}
+                          replayCutoffTs={sessionReplayCutoffTs}
                         />
                         <div className="chart-attribution-bar">
                           <BrandStamp />

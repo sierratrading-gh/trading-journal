@@ -1722,5 +1722,22 @@
   "onboarding.ta.brokerSync.stageButton": "Añadir conexión a la configuración",
   "onboarding.ta.brokerSync.stagedToast": "Añadido {{name}} — se activará al finalizar la configuración.",
   "onboarding.ta.desktop-platform.title": "Plugin de Plataforma de Escritorio",
-  "onboarding.ta.desktop-platform.desc": "Reenviadores locales de solo lectura para NinjaTrader 8, MotiveWave, Quantower y ATAS X."
+  "onboarding.ta.desktop-platform.desc": "Reenviadores locales de solo lectura para NinjaTrader 8, MotiveWave, Quantower y ATAS X.",
+  "replay.button": "Reproducir",
+  "replay.sessionButton": "Reproducir sesión",
+  "replay.active": "Reproduciendo",
+  "replay.toolbarLabel": "Controles de reproducción del gráfico",
+  "replay.play": "Reproducir",
+  "replay.pause": "Pausar",
+  "replay.restart": "Reiniciar",
+  "replay.stepBack": "Retroceder 1 vela",
+  "replay.stepForward": "Avanzar 1 vela",
+  "replay.speed": "Velocidad de reproducción",
+  "replay.scrubber": "Línea de tiempo de reproducción",
+  "replay.jumpEntry": "Entrada",
+  "replay.jumpExit": "Salida",
+  "replay.prevFill": "Fill ant.",
+  "replay.nextFill": "Sig. fill",
+  "replay.hideOutcome": "Ocultar resultado",
+  "replay.exit": "Salir"
 }

@@ -8,6 +8,8 @@ import {
   LineSeries,
   LineStyle,
   type IChartApi,
+  type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type SeriesMarker,
   type Time,
   type UTCTimestamp,
@@ -37,6 +39,8 @@ interface Props {
   timeZone: string;
   /** User chart colours — rebuild when they change (read live via CSS vars). */
   chartColors: ChartColors;
+  /** Optional replay cutoff timestamp (epoch seconds) for whole-session replay. */
+  replayCutoffTs?: number | null;
 }
 
 function cssVar(name: string): string {
@@ -52,10 +56,22 @@ function cssVar(name: string): string {
  * (otherwise it would float in a disconnected, confusing gap).
  */
 export function DayExecutionsChart(props: Props): JSX.Element {
-  const { bars, markers, tickSize, intervalSec, theme, locale, timeZone, chartColors } = props;
+  const {
+    bars,
+    markers,
+    tickSize,
+    intervalSec,
+    theme,
+    locale,
+    timeZone,
+    chartColors,
+    replayCutoffTs = null,
+  } = props;
   const { hideExecutionLabels } = usePrivacy();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const candlesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const markersApiRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -130,7 +146,11 @@ export function DayExecutionsChart(props: Props): JSX.Element {
       candles.setData(
         bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })),
       );
-      createSeriesMarkers(candles, buildMarkers((t) => Math.floor(t / intervalSec) * intervalSec));
+      candlesRef.current = candles;
+      markersApiRef.current = createSeriesMarkers(
+        candles,
+        buildMarkers((t) => Math.floor(t / intervalSec) * intervalSec),
+      );
     } else {
       // No candle coverage (e.g. pre-market fills outside RTH market data): plot
       // the fills as their own price path so every execution still renders, with
@@ -174,8 +194,45 @@ export function DayExecutionsChart(props: Props): JSX.Element {
       ro.disconnect();
       chart.remove();
       chartRef.current = null;
+      candlesRef.current = null;
+      markersApiRef.current = null;
     };
   }, [bars, markers, tickSize, intervalSec, theme, locale, timeZone, chartColors, hideExecutionLabels]);
+
+  // In-place session replay slicing (updates candles & markers without recreating the chart).
+  useEffect(() => {
+    const candles = candlesRef.current;
+    const markersApi = markersApiRef.current;
+    if (!candles || !markersApi || bars.length === 0) return;
+
+    const activeBars = replayCutoffTs != null ? bars.filter((b) => b.time <= replayCutoffTs) : bars;
+    const activeMarkers =
+      replayCutoffTs != null ? markers.filter((m) => m.time <= replayCutoffTs) : markers;
+
+    candles.setData(
+      activeBars.map((b) => ({
+        time: b.time as UTCTimestamp,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close,
+      })),
+    );
+    markersApi.setMarkers(
+      activeMarkers
+        .map((m) => ({
+          time: (Math.floor(m.time / intervalSec) * intervalSec) as UTCTimestamp,
+          position: m.side === 'buy' ? ('belowBar' as const) : ('aboveBar' as const),
+          shape: m.side === 'buy' ? ('arrowUp' as const) : ('arrowDown' as const),
+          color: cssVar(CHART_COLOR_CSS_VARS[markerColorRole(m.side, m.kind)]),
+          text: hideExecutionLabels ? '' : `${m.qty}@${m.price}`,
+        }))
+        .sort((a, b) => (a.time as number) - (b.time as number)),
+    );
+    if (replayCutoffTs != null) {
+      chartRef.current?.timeScale().scrollToRealTime();
+    }
+  }, [replayCutoffTs, bars, markers, intervalSec, hideExecutionLabels]);
 
   return <div className="chart-container" ref={containerRef} />;
 }

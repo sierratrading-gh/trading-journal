@@ -1722,5 +1722,22 @@
   "onboarding.ta.brokerSync.stageButton": "Add connection to setup",
   "onboarding.ta.brokerSync.stagedToast": "Added {{name}} — will activate when setup finishes.",
   "onboarding.ta.desktop-platform.title": "Desktop Platform Plugin",
-  "onboarding.ta.desktop-platform.desc": "Local read-only live fill forwarders for NinjaTrader 8, MotiveWave, Quantower, and ATAS X."
+  "onboarding.ta.desktop-platform.desc": "Local read-only live fill forwarders for NinjaTrader 8, MotiveWave, Quantower, and ATAS X.",
+  "replay.button": "Replay",
+  "replay.sessionButton": "Session Replay",
+  "replay.active": "Replaying",
+  "replay.toolbarLabel": "Chart replay controls",
+  "replay.play": "Play",
+  "replay.pause": "Pause",
+  "replay.restart": "Restart",
+  "replay.stepBack": "Step back 1 bar",
+  "replay.stepForward": "Step forward 1 bar",
+  "replay.speed": "Replay speed",
+  "replay.scrubber": "Replay timeline",
+  "replay.jumpEntry": "Entry",
+  "replay.jumpExit": "Exit",
+  "replay.prevFill": "Prev fill",
+  "replay.nextFill": "Next fill",
+  "replay.hideOutcome": "Hide outcome",
+  "replay.exit": "Exit replay"
 }

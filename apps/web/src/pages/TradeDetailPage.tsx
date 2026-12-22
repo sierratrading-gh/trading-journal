@@ -8,6 +8,8 @@ import { useFormat } from '../hooks/useFormat';
 import { useSettings } from '../state/SettingsContext';
 import { usePrivacy } from '../state/PrivacyContext';
 import { TradeChart } from '../components/TradeChart';
+import { ChartReplayControls } from '../components/ChartReplayControls';
+import { computeReplayBounds, type ReplaySpeed } from '../components/chartReplay';
 import { BrandStamp } from '../components/BrandMark';
 import { chartEmptyMessage } from '../components/chartEmpty';
 import { IntervalSelector } from '../components/IntervalSelector';
@@ -107,9 +109,42 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
   const { settings, update } = useSettings();
   const { maskAccount } = usePrivacy();
   const [view, setView] = useState<'trade' | 'session'>('trade');
+  const [replayOpen, setReplayOpen] = useState(false);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(4);
+  const [replayCursor, setReplayCursor] = useState(0);
+  const [hideOutcome, setHideOutcome] = useState(false);
+
   const { stats, marketData } = trade;
   const intervalSec = effectiveChartIntervalSeconds(settings.chartInterval, marketData.resolution);
   const bars = useMemo(() => aggregateBars(marketData.bars, intervalSec), [marketData.bars, intervalSec]);
+
+  const replayBounds = useMemo(
+    () => computeReplayBounds(bars, view === 'trade' ? marketData.tradeWindow : null),
+    [bars, view, marketData.tradeWindow],
+  );
+
+  // Reset replay cleanly when switching trades, chart intervals, or trade/session scope.
+  useEffect(() => {
+    setReplayPlaying(false);
+    setReplayCursor(replayBounds.startIndex);
+  }, [trade.id, replayBounds.startIndex, replayBounds.endIndex]);
+
+  const replayCutoffTs =
+    replayOpen && bars.length > 0
+      ? (bars[Math.min(replayBounds.endIndex, Math.max(replayBounds.startIndex, replayCursor))]?.time ?? null)
+      : null;
+
+  const toggleReplay = (): void => {
+    if (replayOpen) {
+      setReplayOpen(false);
+      setReplayPlaying(false);
+    } else {
+      setReplayCursor(replayBounds.startIndex);
+      setReplayPlaying(false);
+      setReplayOpen(true);
+    }
+  };
 
   return (
     <div className={styles.tradeDetail}>
@@ -154,12 +189,41 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
                       {t('detail.chart.fullSession')}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className={cx('btn btn-sm', replayOpen && 'btn-primary')}
+                    onClick={toggleReplay}
+                  >
+                    {replayOpen ? t('replay.active') : t('replay.button')}
+                  </button>
                 </div>
               )}
             </div>
             <div className="card-body">
               {marketData.bars.length > 0 ? (
                 <>
+                  {replayOpen && (
+                    <ChartReplayControls
+                      bars={bars}
+                      markers={trade.markers}
+                      bounds={replayBounds}
+                      cursorIndex={replayCursor}
+                      playing={replayPlaying}
+                      speed={replaySpeed}
+                      locale={settings.locale}
+                      timeZone={settings.displayTimezone}
+                      tradeWindow={marketData.tradeWindow}
+                      hideOutcome={hideOutcome}
+                      onHideOutcomeChange={setHideOutcome}
+                      onCursorChange={setReplayCursor}
+                      onPlayingChange={setReplayPlaying}
+                      onSpeedChange={setReplaySpeed}
+                      onExit={() => {
+                        setReplayOpen(false);
+                        setReplayPlaying(false);
+                      }}
+                    />
+                  )}
                   <TradeChart
                     bars={bars}
                     markers={trade.markers}
@@ -172,6 +236,7 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
                     locale={settings.locale}
                     timeZone={settings.displayTimezone}
                     chartColors={settings.chartColors}
+                    replayCutoffTs={replayCutoffTs}
                   />
                   <div className="chart-attribution-bar">
                     <BrandStamp />
@@ -186,7 +251,10 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
             </div>
           </div>
 
-          <div className="card">
+          <div
+            className="card"
+            style={replayOpen && hideOutcome ? { filter: 'blur(7px)', userSelect: 'none' } : undefined}
+          >
             <div className="card-header">
               <h2>{t('detail.stats.title')}</h2>
             </div>
