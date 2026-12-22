@@ -8,11 +8,14 @@ import {
   type AnalyticsSummaryDto,
   type BreakdownDimension,
   type ConfidenceFilterValue,
+  type CrossMatrixDto,
   type ExitType,
   type PlaybookEdgeAnalysis,
+  type RollingTrendsResult,
   type TradeConfidence,
   type TradeDirection,
   type TradePlanning,
+  type TradeScatterDto,
 } from '@trading-journal/shared';
 import { AnalyticsService } from './analytics.service';
 
@@ -78,6 +81,15 @@ class BreakdownQueryDto extends AnalyticsQueryDto {
   @IsOptional() @IsIn([...BREAKDOWN_DIMENSIONS]) secondaryDimension?: BreakdownDimension;
 }
 
+class CrossMatrixQueryDto extends AnalyticsQueryDto {
+  @IsIn([...BREAKDOWN_DIMENSIONS]) rowDimension!: BreakdownDimension;
+  @IsIn([...BREAKDOWN_DIMENSIONS]) colDimension!: BreakdownDimension;
+}
+
+class RollingTrendsQueryDto extends AnalyticsQueryDto {
+  @IsOptional() @IsString() window?: string;
+}
+
 /** Map a validated query DTO to the service's filter shape. */
 function toQuery(q: AnalyticsQueryDto): AnalyticsQuery {
   return {
@@ -123,5 +135,25 @@ export class AnalyticsController {
   @Get('playbook-edge')
   playbookEdge(@Query() q: AnalyticsQueryDto): Promise<PlaybookEdgeAnalysis> {
     return this.analytics.playbookEdge(toQuery(q));
+  }
+
+  /** Two-way cross-analysis matrix (`rowDimension × colDimension`). */
+  @Get('cross-matrix')
+  crossMatrix(@Query() q: CrossMatrixQueryDto): Promise<CrossMatrixDto> {
+    return this.analytics.crossMatrix(q.rowDimension, q.colDimension, toQuery(q));
+  }
+
+  /** Individual closed trades for the interactive Trade Explorer scatter plot. */
+  @Get('scatter')
+  scatter(@Query() q: AnalyticsQueryDto): Promise<TradeScatterDto> {
+    return this.analytics.tradeScatter(toQuery(q));
+  }
+
+  /** Rolling N-trade performance trends (win rate, expectancy, profit factor). */
+  @Get('rolling-trends')
+  rollingTrends(@Query() q: RollingTrendsQueryDto): Promise<RollingTrendsResult> {
+    const parsed = q.window ? Number.parseInt(q.window, 10) : 20;
+    const windowSize = Number.isFinite(parsed) ? parsed : 20;
+    return this.analytics.rollingTrends(toQuery(q), windowSize);
   }
 }

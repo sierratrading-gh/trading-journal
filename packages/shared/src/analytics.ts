@@ -1,3 +1,5 @@
+import type { BreakdownDimension } from './enums';
+
 /**
  * Pure, dependency-free analytics engine. The reporting layer is "one StatBlock
  * sliced by a key": every report is `groupBy` + `summarize` over a set of CLOSED
@@ -1468,4 +1470,136 @@ export function cusumEdgeDecay(
   const verdict = hasUp && hasDown ? 'mixed' : hasDown ? 'decayed' : hasUp ? 'improved' : 'stable';
 
   return { sampleSize: n, targetUsd: round2(baseline), points, changePoints, verdict };
+}
+
+// --- Rolling Performance Trends --------------------------------------------
+
+export interface RollingTrendPoint {
+  /** 1-based ordinal trade index at the right edge of the rolling window. */
+  index: number;
+  closedAtSec: number;
+  winRate: number;
+  expectancy: number;
+  /** Capped/null when gross loss is zero over the window. */
+  profitFactor: number | null;
+}
+
+export interface RollingTrendsResult {
+  windowSize: number;
+  sampleSize: number;
+  baselineWinRate: number;
+  baselineExpectancy: number;
+  baselineProfitFactor: number | null;
+  points: RollingTrendPoint[];
+}
+
+/**
+ * Compute rolling N-trade win rate, expectancy, and profit factor across closed trades
+ * sorted chronologically, alongside the full-period baseline for quick comparison.
+ */
+export function computeRollingTrends(
+  trades: readonly AnalyticsTradeInput[],
+  windowSize = 20,
+): RollingTrendsResult {
+  const ordered = [...trades].sort((a, b) => a.closedAtSec - b.closedAtSec);
+  const n = ordered.length;
+  const w = Math.max(3, Math.min(200, Math.floor(windowSize)));
+  const full = summarize(ordered);
+
+  if (n < w) {
+    return {
+      windowSize: w,
+      sampleSize: n,
+      baselineWinRate: full.winRate,
+      baselineExpectancy: full.expectancy,
+      baselineProfitFactor: full.profitFactor,
+      points: [],
+    };
+  }
+
+  const points: RollingTrendPoint[] = [];
+  for (let i = w - 1; i < n; i++) {
+    const slice = ordered.slice(i - w + 1, i + 1);
+    let wins = 0;
+    let grossProfit = 0;
+    let grossLoss = 0;
+    let sumPnl = 0;
+    for (const t of slice) {
+      sumPnl += t.pnl;
+      if (t.pnl > 0) {
+        wins++;
+        grossProfit += t.pnl;
+      } else if (t.pnl < 0) {
+        grossLoss += Math.abs(t.pnl);
+      }
+    }
+    const winRate = wins / w;
+    const expectancy = sumPnl / w;
+    const profitFactor = grossLoss > 0 ? Math.min(10, grossProfit / grossLoss) : grossProfit > 0 ? 10 : null;
+    points.push({
+      index: i + 1,
+      closedAtSec: ordered[i]!.closedAtSec,
+      winRate: round2(winRate * 100) / 100,
+      expectancy: round2(expectancy),
+      profitFactor: profitFactor !== null ? round2(profitFactor) : null,
+    });
+  }
+
+  return {
+    windowSize: w,
+    sampleSize: n,
+    baselineWinRate: full.winRate,
+    baselineExpectancy: full.expectancy,
+    baselineProfitFactor: full.profitFactor,
+    points,
+  };
+}
+
+// --- Two-Way Cross-Analysis Matrix -----------------------------------------
+
+export interface CrossMatrixAxisItem {
+  key: string;
+  label: string;
+  tradeCount: number;
+}
+
+export interface CrossMatrixCell {
+  rowKey: string;
+  colKey: string;
+  tradeCount: number;
+  netPnl: number;
+  expectancy: number;
+  winRate: number;
+  profitFactor: number | null;
+  avgR: number | null;
+}
+
+export interface CrossMatrixDto {
+  rowDimension: BreakdownDimension;
+  colDimension: BreakdownDimension;
+  rows: CrossMatrixAxisItem[];
+  cols: CrossMatrixAxisItem[];
+  cells: CrossMatrixCell[];
+  currency: string | null;
+}
+
+// --- Trade Explorer Scatter Plot -------------------------------------------
+
+export interface ScatterTradePoint {
+  id: string;
+  contractSymbol: string;
+  symbolRoot: string;
+  closedAtSec: number;
+  direction: 'long' | 'short';
+  pnl: number;
+  rMultiple: number | null;
+  mfe: number | null;
+  mae: number | null;
+  durationSec: number | null;
+}
+
+export interface TradeScatterDto {
+  points: ScatterTradePoint[];
+  totalMatched: number;
+  currency: string | null;
 }

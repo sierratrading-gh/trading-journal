@@ -15,6 +15,7 @@ import {
   E_RATIO_MIN_SAMPLE,
   cusumEdgeDecay,
   EDGE_DECAY_MIN_DECISIONS,
+  computeRollingTrends,
   type AnalyticsTradeInput,
   type MaeSampleInput,
   type SequenceEntry,
@@ -716,4 +717,42 @@ describe('cusumEdgeDecay (§4.8)', () => {
     expect(r.changePoints[0]!.direction).toBe('up');
     expect(r.changePoints[0]!.verdict).toBe('edge_improved');
   });
-})
+});
+
+describe('computeRollingTrends', () => {
+  const makeTrade = (pnl: number, idx: number): AnalyticsTradeInput => ({
+    pnl,
+    grossPnl: pnl,
+    qty: 1,
+    commission: 0,
+    fees: 0,
+    durationSec: 60,
+    closedAtSec: 1_700_000_000 + idx * 60,
+    mfeUsd: null,
+    maeUsd: null,
+    mfeEfficiency: null,
+  });
+
+  it('returns empty points when fewer trades than window size', () => {
+    const res = computeRollingTrends([makeTrade(100, 1), makeTrade(-50, 2)], 10);
+    expect(res.points).toHaveLength(0);
+    expect(res.baselineWinRate).toBe(0.5);
+  });
+
+  it('computes rolling win rate, expectancy, and profit factor across chronological windows', () => {
+    const trades = [
+      makeTrade(-100, 1),
+      makeTrade(-100, 2),
+      makeTrade(-100, 3),
+      makeTrade(200, 4),
+      makeTrade(200, 5),
+      makeTrade(200, 6),
+    ];
+    const res = computeRollingTrends(trades, 3);
+    expect(res.points).toHaveLength(4);
+    expect(res.points[0]!.winRate).toBe(0);
+    expect(res.points[0]!.expectancy).toBe(-100);
+    expect(res.points[3]!.winRate).toBe(1);
+    expect(res.points[3]!.expectancy).toBe(200);
+  });
+});

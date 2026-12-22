@@ -11,6 +11,7 @@ import {
   playbookRuleEdge,
   eRatioCurves,
   cusumEdgeDecay,
+  computeRollingTrends,
   durationBucketKey,
   localPartsInTz,
   RTH_OPEN,
@@ -20,11 +21,17 @@ import {
   type AnalyticsSummaryDto,
   type AnalyticsBreakdownDto,
   type BreakdownDimension,
+  type CrossMatrixAxisItem,
+  type CrossMatrixCell,
+  type CrossMatrixDto,
   type GroupStat,
   type LocalParts,
   type DayTypeDto,
   type PlaybookEdgeAnalysis,
+  type RollingTrendsResult,
   type RuleEdgeInput,
+  type ScatterTradePoint,
+  type TradeScatterDto,
   type ERatioInput,
   type ExcursionCurvePoint,
   type EdgeDecayInput,
@@ -36,6 +43,8 @@ import { decToNum, decToNumReq } from '../common/decimal';
 
 /** The trade columns every report aggregates over (kept narrow for speed). */
 const TRADE_SELECT = {
+  id: true,
+  contractSymbol: true,
   decisionId: true,
   closedAtUtc: true,
   openedAtUtc: true,
@@ -124,6 +133,8 @@ export function mergeDecisionRows(rows: TradeRow[]): TradeRow[] {
     const modalPbId = [...pbCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     const modalMember = modalPbId ? members.find((m) => m.playbookId === modalPbId) : undefined;
     merged.push({
+      id: members[0]!.id,
+      contractSymbol: members[0]!.contractSymbol,
       decisionId: members[0]!.decisionId,
       openedAtUtc,
       closedAtUtc,
@@ -300,6 +311,164 @@ export class AnalyticsService {
       edgeDecay,
       currency: rows[0]?.instrument.currency ?? null,
     };
+  }
+
+  /**
+   * Two-way cross-analysis matrix (`rowDim × colDim`): computes per-cell stats across
+   * the intersection of any two breakdown dimensions on the filtered trade set.
+   */
+  async crossMatrix(
+    rowDimension: BreakdownDimension,
+    colDimension: BreakdownDimension,
+    query: AnalyticsQuery,
+  ): Promise<CrossMatrixDto> {
+    const net = query.net !== false;
+    const denom = query.denom ?? 'currency';
+    const tz = (await this.settings.get()).displayTimezone;
+    const fetched = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
+    const needDayTypes =
+      rowDimension === 'dayType' ||
+      rowDimension === 'econDay' ||
+      colDimension === 'dayType' ||
+      colDimension === 'econDay' ||
+      Boolean(query.dayTypes?.length) ||
+      Boolean(query.econDays?.length);
+    const dayTypeMap = needDayTypes
+      ? await this.dayType.mapForDates([
+          ...new Set(fetched.map((r) => localPartsInTz((r.closedAtUtc ?? r.openedAtUtc).getTime(), tz).ymd)),
+        ])
+      : undefined;
+
+    const useRaw = rowDimension === 'account' || colDimension === 'account' || query.unit !== 'decision';
+    const baseRows = useRaw ? fetched : mergeDecisionRows(fetched);
+    const rows = this.applyDimensionFilters(baseRows, query, tz, dayTypeMap);
+
+    const rowLabels = new Map<string, { label: string; count: number }>();
+    const colLabels = new Map<string, { label: string; count: number }>();
+    const cellInputs = new Map<string, AnalyticsTradeInput[]>();
+
+    for (const r of rows) {
+      const input = this.toInput(r, net, denom);
+      const rKeys = this.dimensionKeys(r, rowDimension, tz, dayTypeMap);
+      const cKeys = this.dimensionKeys(r, colDimension, tz, dayTypeMap);
+      for (const rk of rKeys) {
+        const ra = rowLabels.get(rk.key) ?? { label: rk.label, count: 0 };
+        ra.count++;
+        rowLabels.set(rk.key, ra);
+      }
+      for (const ck of cKeys) {
+        const ca = colLabels.get(ck.key) ?? { label: ck.label, count: 0 };
+        ca.count++;
+        colLabels.set(ck.key, ca);
+      }
+      for (const rk of rKeys) {
+        for (const ck of cKeys) {
+          const cellKey = `${rk.key}\u0000${ck.key}`;
+          const list = cellInputs.get(cellKey);
+          if (list) list.push(input);
+          else cellInputs.set(cellKey, [input]);
+        }
+      }
+    }
+
+    const rowItems: CrossMatrixAxisItem[] = [...rowLabels.entries()]
+      .map(([key, v]) => ({ key, label: v.label, tradeCount: v.count }))
+      .sort((a, b) => b.tradeCount - a.tradeCount || a.label.localeCompare(b.label))
+      .slice(0, 24);
+    const colItems: CrossMatrixAxisItem[] = [...colLabels.entries()]
+      .map(([key, v]) => ({ key, label: v.label, tradeCount: v.count }))
+      .sort((a, b) => b.tradeCount - a.tradeCount || a.label.localeCompare(b.label))
+      .slice(0, 24);
+
+    const rowSet = new Set(rowItems.map((x) => x.key));
+    const colSet = new Set(colItems.map((x) => x.key));
+    const cells: CrossMatrixCell[] = [];
+
+    for (const [ck, inputs] of cellInputs.entries()) {
+      const [rowKey, colKey] = ck.split('\u0000') as [string, string];
+      if (!rowSet.has(rowKey) || !colSet.has(colKey)) continue;
+      const st = summarize(inputs);
+      cells.push({
+        rowKey,
+        colKey,
+        tradeCount: st.tradeCount,
+        netPnl: st.netPnl,
+        expectancy: st.expectancy,
+        winRate: st.winRate,
+        profitFactor: st.profitFactor,
+        avgR: st.avgR,
+      });
+    }
+
+    return {
+      rowDimension,
+      colDimension,
+      rows: rowItems,
+      cols: colItems,
+      cells,
+      currency: rows[0]?.instrument.currency ?? null,
+    };
+  }
+
+  /**
+   * Individual trade scatter points (MAE, MFE, Duration, P/L, R-multiple) for the
+   * interactive Trade Explorer scatter plot (capped to the most recent 1,500 trades).
+   */
+  async tradeScatter(query: AnalyticsQuery): Promise<TradeScatterDto> {
+    const net = query.net !== false;
+    const denom = query.denom ?? 'currency';
+    const tz = (await this.settings.get()).displayTimezone;
+    const fetched = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
+    const dayTypeMap = await this.loadDayTypeMapIfNeeded(fetched, query, tz);
+    const baseRows = query.unit === 'decision' ? mergeDecisionRows(fetched) : fetched;
+    const rows = this.applyDimensionFilters(baseRows, query, tz, dayTypeMap);
+
+    const sorted = [...rows].sort(
+      (a, b) => (a.closedAtUtc ?? a.openedAtUtc).getTime() - (b.closedAtUtc ?? b.openedAtUtc).getTime(),
+    );
+    const sliced = sorted.length > 1500 ? sorted.slice(sorted.length - 1500) : sorted;
+
+    const points: ScatterTradePoint[] = sliced.map((r) => {
+      const inp = this.toInput(r, net, denom);
+      const rMultiple =
+        inp.initialRiskUsd !== null && inp.initialRiskUsd > 0
+          ? Math.round((inp.pnl / inp.initialRiskUsd) * 100) / 100
+          : null;
+      return {
+        id: r.id,
+        contractSymbol: r.contractSymbol,
+        symbolRoot: r.instrument.symbolRoot,
+        closedAtSec: inp.closedAtSec,
+        direction: r.direction as 'long' | 'short',
+        pnl: Math.round(inp.pnl * 100) / 100,
+        rMultiple,
+        mfe: inp.mfeUsd !== null ? Math.round(Math.abs(inp.mfeUsd) * 100) / 100 : null,
+        mae: inp.maeUsd !== null ? Math.round(Math.abs(inp.maeUsd) * 100) / 100 : null,
+        durationSec: inp.durationSec,
+      };
+    });
+
+    return {
+      points,
+      totalMatched: rows.length,
+      currency: rows[0]?.instrument.currency ?? null,
+    };
+  }
+
+  /**
+   * Rolling N-trade performance trends (win rate, expectancy, profit factor) alongside
+   * the full-period baseline.
+   */
+  async rollingTrends(query: AnalyticsQuery, windowSize = 20): Promise<RollingTrendsResult> {
+    const net = query.net !== false;
+    const denom = query.denom ?? 'currency';
+    const tz = (await this.settings.get()).displayTimezone;
+    const fetched = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
+    const dayTypeMap = await this.loadDayTypeMapIfNeeded(fetched, query, tz);
+    const baseRows = query.unit === 'decision' ? mergeDecisionRows(fetched) : fetched;
+    const rows = this.applyDimensionFilters(baseRows, query, tz, dayTypeMap);
+    const inputs = rows.map((r) => this.toInput(r, net, denom));
+    return computeRollingTrends(inputs, windowSize);
   }
 
   /**

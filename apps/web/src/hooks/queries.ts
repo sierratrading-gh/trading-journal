@@ -112,6 +112,32 @@ export const usePlaybookEdge = (query: AnalyticsQuery, enabled = true) =>
     enabled,
   });
 
+/** Two-way cross-analysis matrix (`rowDimension × colDimension`). */
+export const useCrossMatrix = (
+  rowDimension: BreakdownDimension,
+  colDimension: BreakdownDimension,
+  query: AnalyticsQuery,
+) =>
+  useQuery({
+    queryKey: ['crossMatrix', rowDimension, colDimension, analyticsKey(query)],
+    queryFn: () => api.getCrossMatrix(rowDimension, colDimension, query),
+    enabled: rowDimension !== colDimension,
+  });
+
+/** Individual closed trades for the interactive Trade Explorer scatter plot. */
+export const useTradeScatter = (query: AnalyticsQuery) =>
+  useQuery({
+    queryKey: ['tradeScatter', analyticsKey(query)],
+    queryFn: () => api.getTradeScatter(query),
+  });
+
+/** Rolling N-trade performance trends (win rate, expectancy, profit factor). */
+export const useRollingTrends = (query: AnalyticsQuery, windowSize = 20) =>
+  useQuery({
+    queryKey: ['rollingTrends', windowSize, analyticsKey(query)],
+    queryFn: () => api.getRollingTrends(query, windowSize),
+  });
+
 export const useAccounts = () => useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
 
 /** Every open position — the Settings → Reconcile worklist. */

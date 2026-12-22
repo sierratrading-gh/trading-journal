@@ -16,6 +16,9 @@ import type {
   AnalyticsQuery,
   AnalyticsSummaryDto,
   BreakdownDimension,
+  CrossMatrixDto,
+  RollingTrendsResult,
+  TradeScatterDto,
   BulkSetTradeRiskDto,
   BulkSetTradeRiskResultDto,
   BulkTradeTagsDto,
@@ -487,6 +490,25 @@ export const api = {
   getPlaybookEdge: (query: AnalyticsQuery) => {
     const p = analyticsParams(query).toString();
     return request<PlaybookEdgeAnalysis>(`/analytics/playbook-edge${p ? `?${p}` : ''}`);
+  },
+  getCrossMatrix: (
+    rowDimension: BreakdownDimension,
+    colDimension: BreakdownDimension,
+    query: AnalyticsQuery,
+  ) => {
+    const params = analyticsParams(query);
+    params.set('rowDimension', rowDimension);
+    params.set('colDimension', colDimension);
+    return request<CrossMatrixDto>(`/analytics/cross-matrix?${params.toString()}`);
+  },
+  getTradeScatter: (query: AnalyticsQuery) => {
+    const p = analyticsParams(query).toString();
+    return request<TradeScatterDto>(`/analytics/scatter${p ? `?${p}` : ''}`);
+  },
+  getRollingTrends: (query: AnalyticsQuery, windowSize = 20) => {
+    const params = analyticsParams(query);
+    params.set('window', String(windowSize));
+    return request<RollingTrendsResult>(`/analytics/rolling-trends?${params.toString()}`);
   },
 
   listImports: () => request<ImportBatchDto[]>('/imports'),

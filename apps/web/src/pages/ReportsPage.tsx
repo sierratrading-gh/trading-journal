@@ -43,6 +43,9 @@ import { ConfidenceCalibrationCard } from '../components/ConfidenceCalibrationCa
 import { ERatioCard } from '../components/ERatioCard';
 import { EdgeDecayCard } from '../components/EdgeDecayCard';
 import { CohortCompareCard } from '../components/CohortCompareCard';
+import { CrossAnalysisMatrixCard } from '../components/CrossAnalysisMatrixCard';
+import { TradeScatterCard } from '../components/TradeScatterCard';
+import { RollingTrendsCard } from '../components/RollingTrendsCard';
 import { AiInsightsPanel } from '../components/AiInsightsPanel';
 import { EmptyState, ErrorState, LoadingState } from '../components/states';
 import { InfoTip } from '../components/InfoTip';
@@ -832,6 +835,15 @@ export function ReportsPage(): JSX.Element {
 
             {/* Edge-decay: rolling expectancy + CUSUM change points with day-type attribution (§4.8) */}
             <EdgeDecayCard data={edgeDecay} currency={currency} />
+
+            {/* Rolling N-trade performance trends (win rate, expectancy, profit factor) */}
+            <RollingTrendsCard query={query} currency={currency} denom={denom} />
+
+            {/* Interactive Trade Explorer scatter plot (MAE/MFE/Duration vs P&L) */}
+            <TradeScatterCard query={query} currency={currency} denom={denom} />
+
+            {/* Two-way cross-analysis heatmap matrix (Dimension A × Dimension B) */}
+            <CrossAnalysisMatrixCard query={query} currency={currency} denom={denom} />
 
             {/* Cohort A-vs-B compare (§4.8) */}
             <CohortCompareCard query={query} currency={currency} denom={denom} />
