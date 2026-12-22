@@ -1801,5 +1801,8 @@
   "manualTrade.notes": "Notes (optional)",
   "manualTrade.notesPlaceholder": "Setup rationale, context, or execution notes…",
   "manualTrade.submit": "Save trade",
-  "manualTrade.saved": "Manual trade saved and reconstructed."
+  "manualTrade.saved": "Manual trade saved and reconstructed.",
+  "settings.backup.title": "Full JSON Backup",
+  "settings.backup.downloadJson": "Download JSON backup",
+  "settings.backup.subtitle": "Export all accounts, trades, executions, notes, tags, playbooks, reviews, leaks, and settings to a portable JSON file. Encrypted API keys, broker credentials, screenshots, and Parquet market-data files are intentionally excluded."
 }

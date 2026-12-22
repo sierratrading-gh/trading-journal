@@ -141,6 +141,104 @@ export class SettingsService {
     return this.get();
   }
 
+  /**
+   * Build a portable, secret-free JSON backup of the entire journal database.
+   * Explicitly excludes encrypted API keys, broker credentials, binary screenshots,
+   * and Parquet market-data files.
+   */
+  async exportFullBackup(): Promise<Record<string, unknown>> {
+    const [
+      settings,
+      accounts,
+      commissionProfiles,
+      instruments,
+      tags,
+      playbooks,
+      trades,
+      executions,
+      tradeNotes,
+      dayNotes,
+      dayEmotions,
+      dayPlans,
+      sessionReviews,
+      weeklyReviews,
+      leaks,
+      missedTrades,
+      ifThenPlans,
+      readinessChecks,
+      brokerConnections,
+    ] = await Promise.all([
+      this.get(),
+      this.prisma.account.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.commissionProfile.findMany({ include: { rates: true }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.instrument.findMany({ orderBy: { symbolRoot: 'asc' } }),
+      this.prisma.tag.findMany({ orderBy: { name: 'asc' } }),
+      this.prisma.playbook.findMany({ include: { rules: { orderBy: { sortOrder: 'asc' } } }, orderBy: { name: 'asc' } }),
+      this.prisma.trade.findMany({
+        include: { tags: true, ruleChecks: true },
+        orderBy: { openedAtUtc: 'asc' },
+      }),
+      this.prisma.execution.findMany({ orderBy: { execTimeUtc: 'asc' } }),
+      this.prisma.tradeNote.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.dayNote.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.dayEmotion.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.dayPlan.findMany({ orderBy: { tradingDate: 'asc' } }),
+      this.prisma.sessionReview.findMany({ orderBy: { tradingDate: 'asc' } }),
+      this.prisma.weeklyReview.findMany({ orderBy: { weekStart: 'asc' } }),
+      this.prisma.leak.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.missedTrade.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.ifThenPlan.findMany({ orderBy: { createdAt: 'asc' } }),
+      this.prisma.readinessCheck.findMany({ orderBy: { sortOrder: 'asc' } }),
+      this.prisma.brokerConnection.findMany({
+        select: {
+          id: true,
+          brokerId: true,
+          label: true,
+          enabled: true,
+          environment: true,
+          statementTimezone: true,
+          pollIntervalSec: true,
+          backfillDays: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+
+    return {
+      schemaVersion: 1,
+      exportedAtUtc: new Date().toISOString(),
+      exclusions: ['encryptedCredentials', 'apiKeys', 'screenshotBinaries', 'marketDataParquet'],
+      settings: {
+        theme: settings.theme,
+        locale: settings.locale,
+        displayTimezone: settings.displayTimezone,
+        chartInterval: settings.chartInterval,
+        chartColors: settings.chartColors,
+        cockpit: settings.cockpit,
+        risk: settings.risk,
+      },
+      accounts,
+      commissionProfiles,
+      instruments,
+      tags,
+      playbooks,
+      trades,
+      executions,
+      tradeNotes,
+      dayNotes,
+      dayEmotions,
+      dayPlans,
+      sessionReviews,
+      weeklyReviews,
+      leaks,
+      missedTrades,
+      ifThenPlans,
+      readinessChecks,
+      brokerConnections,
+    };
+  }
+
   private async write(key: string, value: Prisma.InputJsonValue): Promise<void> {
     await this.prisma.appSetting.upsert({
       where: { key },

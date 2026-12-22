@@ -34,7 +34,30 @@ export function DataTab(): JSX.Element {
       <EconCalendarSection />
       <DayTypeSection />
       <ImportsSection />
+      <BackupExportSection />
       <MarketDataFilesSection />
+    </div>
+  );
+}
+
+function BackupExportSection(): JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h2>{t('settings.backup.title')}</h2>
+        <span className="spacer" />
+        <a
+          className="btn btn-sm btn-primary"
+          href="/api/settings/export/json"
+          download
+        >
+          {t('settings.backup.downloadJson')}
+        </a>
+      </div>
+      <div className="card-body">
+        <p className="subtle">{t('settings.backup.subtitle')}</p>
+      </div>
     </div>
   );
 }

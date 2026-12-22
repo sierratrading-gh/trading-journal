@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Patch, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { IsBoolean, IsIn, IsObject, IsOptional, IsString } from 'class-validator';
 import {
   CHART_INTERVALS,
@@ -49,6 +50,18 @@ export class SettingsController {
   @Get('ingest-key')
   ingestKey(): IngestKeyRevealDto {
     return this.settings.getIngestKey();
+  }
+
+  /** Download a full, secret-free JSON backup of the journal database. */
+  @Get('export/json')
+  async exportJson(@Res() reply: FastifyReply): Promise<void> {
+    const payload = await this.settings.exportFullBackup();
+    const today = new Date().toISOString().slice(0, 10);
+    reply
+      .header('Content-Type', 'application/json; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="trading-journal-backup-${today}.json"`)
+      .header('Cache-Control', 'no-store')
+      .send(JSON.stringify(payload, null, 2));
   }
 
   @Patch()

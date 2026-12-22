@@ -1801,5 +1801,8 @@
   "manualTrade.notes": "Notas (opcional)",
   "manualTrade.notesPlaceholder": "Contexto del setup o notas de ejecución…",
   "manualTrade.submit": "Guardar operación",
-  "manualTrade.saved": "Operación manual guardada y reconstruida."
+  "manualTrade.saved": "Operación manual guardada y reconstruida.",
+  "settings.backup.title": "Copia de Seguridad Completa (JSON)",
+  "settings.backup.downloadJson": "Descargar respaldo JSON",
+  "settings.backup.subtitle": "Exporta cuentas, operaciones, ejecuciones, notas, etiquetas, playbooks, revisiones, fugas y configuración a un archivo JSON portátil. Se excluyen credenciales cifradas, claves API, capturas y archivos Parquet."
 }
