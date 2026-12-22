@@ -175,57 +175,50 @@ export function ManualTradeModal({ open, onClose }: ManualTradeModalProps): JSX.
 
         <form className="card-body stack" onSubmit={(e) => void handleSubmit(e)}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
-            <div className="field">
-              <label>{t('manualTrade.account')}</label>
-              {existingAccounts.length > 0 && accountMode === 'existing' ? (
-                <div className="row" style={{ gap: '6px' }}>
-                  <select
-                    className="input"
-                    style={{ flex: 1 }}
-                    value={selectedAccount}
-                    onChange={(e) => setSelectedAccount(e.target.value)}
-                  >
-                    {existingAccounts.map((a) => (
-                      <option key={a.id} value={a.identifier}>
-                        {a.identifier}
-                      </option>
-                    ))}
-                  </select>
+            <div className="field" style={{ minWidth: 0 }}>
+              <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                <label style={{ margin: 0 }}>{t('manualTrade.account')}</label>
+                {existingAccounts.length > 0 && (
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => setAccountMode('new')}
+                    style={{ padding: '1px 6px', fontSize: '0.75rem', lineHeight: 1.3 }}
+                    onClick={() => setAccountMode(accountMode === 'existing' ? 'new' : 'existing')}
                   >
-                    +
+                    {accountMode === 'existing' ? `+ ${t('actions.new', { defaultValue: 'New' })}` : t('manualTrade.existing')}
                   </button>
-                </div>
+                )}
+              </div>
+              {existingAccounts.length > 0 && accountMode === 'existing' ? (
+                <select
+                  className="input"
+                  style={{ width: '100%', minWidth: 0 }}
+                  value={selectedAccount}
+                  onChange={(e) => setSelectedAccount(e.target.value)}
+                >
+                  {existingAccounts.map((a) => (
+                    <option key={a.id} value={a.identifier}>
+                      {a.identifier}
+                    </option>
+                  ))}
+                </select>
               ) : (
-                <div className="row" style={{ gap: '6px' }}>
-                  <input
-                    className="input"
-                    style={{ flex: 1 }}
-                    value={newAccount}
-                    onChange={(e) => setNewAccount(e.target.value)}
-                    placeholder="MANUAL"
-                  />
-                  {existingAccounts.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => setAccountMode('existing')}
-                    >
-                      {t('manualTrade.existing')}
-                    </button>
-                  )}
-                </div>
+                <input
+                  className="input"
+                  style={{ width: '100%', minWidth: 0 }}
+                  value={newAccount}
+                  onChange={(e) => setNewAccount(e.target.value)}
+                  placeholder="MANUAL"
+                />
               )}
             </div>
 
-            <div className="field">
+            <div className="field" style={{ minWidth: 0 }}>
               <label htmlFor="mt-symbol">{t('manualTrade.symbol')}</label>
               <input
                 id="mt-symbol"
                 className="input"
+                style={{ width: '100%', minWidth: 0 }}
                 value={symbol}
                 onChange={(e) => setSymbol(e.target.value)}
                 placeholder="MESM6 / AAPL / BTCUSDT"
@@ -233,11 +226,12 @@ export function ManualTradeModal({ open, onClose }: ManualTradeModalProps): JSX.
               />
             </div>
 
-            <div className="field">
+            <div className="field" style={{ minWidth: 0 }}>
               <label htmlFor="mt-asset">{t('manualTrade.assetClass')}</label>
               <select
                 id="mt-asset"
                 className="input"
+                style={{ width: '100%', minWidth: 0 }}
                 value={assetClass}
                 onChange={(e) => setAssetClass(e.target.value as AssetClass)}
               >
