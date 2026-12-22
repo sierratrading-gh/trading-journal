@@ -1789,5 +1789,17 @@
   "settings.ai.local.dockerHint": "Default: http://127.0.0.1:11434/v1 natively, or http://host.docker.internal:11434/v1 when running Trading Journal in Docker.",
   "settings.ai.local.visionToggle": "Model supports chart screenshots (Vision) — keep off for text-only models",
   "settings.ai.local.apiKeyOptional": "API Key (optional)",
-  "settings.ai.local.apiKeyHint": "Leave blank for Ollama. Only needed if your local proxy, LM Studio, or vLLM server requires a bearer token."
+  "settings.ai.local.apiKeyHint": "Leave blank for Ollama. Only needed if your local proxy, LM Studio, or vLLM server requires a bearer token.",
+  "manualTrade.addButton": "+ Add trade",
+  "manualTrade.title": "Add Manual Trade",
+  "manualTrade.account": "Account",
+  "manualTrade.existing": "Existing",
+  "manualTrade.symbol": "Symbol / Contract",
+  "manualTrade.assetClass": "Asset Class",
+  "manualTrade.legs": "Execution Legs",
+  "manualTrade.addLeg": "+ Add leg",
+  "manualTrade.notes": "Notes (optional)",
+  "manualTrade.notesPlaceholder": "Setup rationale, context, or execution notes…",
+  "manualTrade.submit": "Save trade",
+  "manualTrade.saved": "Manual trade saved and reconstructed."
 }

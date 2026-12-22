@@ -43,6 +43,7 @@ import { MissedTradesCard } from '../components/MissedTradesCard';
 import { DailyIntention } from '../components/DailyIntention';
 import { AiInsightsPanel } from '../components/AiInsightsPanel';
 import { AccountDayCard } from '../components/AccountDayCard';
+import { ManualTradeModal } from '../components/ManualTradeModal';
 import { PreflightBriefing } from '../components/PreflightBriefing';
 import { TradePickCard } from '../components/TradePickCard';
 import { cx } from '../utils/cx';
@@ -92,6 +93,7 @@ const GOAL_BADGE_CLASS: Record<GoalOutcome, string | undefined> = {
 
 export function CockpitPage(): JSX.Element {
   const { t } = useTranslation();
+  const [manualOpen, setManualOpen] = useState(false);
   const { scope: accountScope } = useAccountScope();
   // Optional `?date=` reviews a past session by its start date; default = the live one.
   const [params] = useSearchParams();
@@ -145,10 +147,14 @@ export function CockpitPage(): JSX.Element {
 
   return (
     <div className="stack">
+      <ManualTradeModal open={manualOpen} onClose={() => setManualOpen(false)} />
       <AutoCheckin session={s} isLive={isLive} />
       <div className="page-header" data-tour="cockpit-header">
         <h1>{t('cockpit.title')}</h1>
         <span className="spacer" />
+        <button type="button" className="btn btn-sm" onClick={() => setManualOpen(true)}>
+          {t('manualTrade.addButton')}
+        </button>
         {isLive && !sessionClosed && (
           <button className="btn btn-sm" onClick={() => setPreflight('open')}>
             {t('cockpit.preflight.relaunch')}

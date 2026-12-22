@@ -10,6 +10,7 @@ import { useToast } from '../state/ToastContext';
 import { SelectMenu } from '../components/SelectMenu';
 import { ConfidenceFilter } from '../components/ConfidenceFilter';
 import { TradesTable } from '../components/TradesTable';
+import { ManualTradeModal } from '../components/ManualTradeModal';
 import { DecisionTradesTable } from '../components/DecisionTradesTable';
 import { BulkRiskModal } from '../components/BulkRiskModal';
 import { Pagination } from '../components/Pagination';
@@ -255,6 +256,8 @@ export function TradesPage(): JSX.Element {
   const search = searchParams.toString();
   const openTrade = (id: string) => navigate({ pathname: `/trades/${id}`, search });
 
+  const [manualOpen, setManualOpen] = useState(false);
+
   return (
     <div>
       <div className="page-header">
@@ -266,7 +269,12 @@ export function TradesPage(): JSX.Element {
               : t('trades.count', { count: trades.data.length })}
           </span>
         )}
+        <span className="spacer" style={{ flex: 1 }} />
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => setManualOpen(true)}>
+          {t('manualTrade.addButton')}
+        </button>
       </div>
+      <ManualTradeModal open={manualOpen} onClose={() => setManualOpen(false)} />
 
       {settings.cockpit.requireStrategyTag && missingSetupCount > 0 && !query.missingStrategyTag && (
         <div

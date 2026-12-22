@@ -16,16 +16,22 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  ASSET_CLASSES,
   RULE_CHECK_STATUSES,
+  SIDES,
   TRADE_PLANNINGS,
   CONFIDENCE_UNRATED,
+  type AssetClass,
   type BulkRiskOverwriteMode,
   type BulkSetTradeRiskDto,
   type BulkSetTradeRiskResultDto,
   type BulkTradeTagsDto,
   type ConfidenceFilterValue,
+  type CreateManualTradeDto,
+  type CreateManualTradeResultDto,
   type ManualTargetLeg,
   type MissingSetupTradeDto,
+  type Side,
   type TradeConfidence,
   type TradePlanning,
   type RuleCheckStatus,
@@ -38,6 +44,25 @@ import {
 import { TradesService } from './trades.service';
 import { TagsService } from '../tags/tags.service';
 import { PlaybooksService } from '../playbooks/playbooks.service';
+import { LiveIngestService } from '../live/live-ingest.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { AppException } from '../common/app-error';
+import { IsISO8601, IsNotEmpty, IsPositive, MaxLength } from 'class-validator';
+
+class ManualTradeLegBody {
+  @IsIn([...SIDES]) side!: Side;
+  @IsNumber() @IsPositive() qty!: number;
+  @IsNumber() @IsPositive() price!: number;
+  @IsISO8601() execTimeUtc!: string;
+}
+
+class CreateManualTradeBody implements CreateManualTradeDto {
+  @IsString() @IsNotEmpty() @MaxLength(128) accountIdentifier!: string;
+  @IsString() @IsNotEmpty() @MaxLength(64) contractSymbol!: string;
+  @IsOptional() @IsIn([...ASSET_CLASSES]) assetClass?: AssetClass;
+  @IsArray() @ValidateNested({ each: true }) @Type(() => ManualTradeLegBody) legs!: ManualTradeLegBody[];
+  @IsOptional() @IsString() @MaxLength(10000) notes?: string;
+}
 
 class SetTradeTagsBody {
   @IsArray() @IsString({ each: true }) tagIds!: string[];
@@ -126,7 +151,57 @@ export class TradesController {
     private readonly trades: TradesService,
     private readonly tags: TagsService,
     private readonly playbooks: PlaybooksService,
+    private readonly liveIngest: LiveIngestService,
+    private readonly prisma: PrismaService,
   ) {}
+
+  /** Manually log a single- or multi-leg trade through the standard ingest + reconstruction pipeline. */
+  @Post('manual')
+  async createManual(@Body() body: CreateManualTradeBody): Promise<CreateManualTradeResultDto> {
+    if (!body.legs || body.legs.length === 0) {
+      throw AppException.of('error.validation', { field: 'legs' }, 422);
+    }
+    const accountIdentifier = body.accountIdentifier.trim();
+    const contractSymbol = body.contractSymbol.trim().toUpperCase();
+    const assetClass: AssetClass = body.assetClass ?? 'futures';
+
+    const fills = body.legs.map((leg, idx) => ({
+      source: 'manual',
+      accountIdentifier,
+      contractSymbol,
+      side: leg.side,
+      qty: leg.qty,
+      price: leg.price,
+      execTimeUtc: leg.execTimeUtc,
+      assetClass,
+      seq: idx + 1,
+    }));
+
+    const res = await this.liveIngest.ingestFills('manual', fills, { mode: 'backfill' });
+    if (res.unknownRoots.length > 0) {
+      throw AppException.of('error.instrument.unknownSymbol', { symbol: res.unknownRoots.join(', ') }, 422);
+    }
+
+    const latestTrade = await this.prisma.trade.findFirst({
+      where: {
+        account: { identifier: accountIdentifier },
+        contractSymbol,
+      },
+      orderBy: { openedAtUtc: 'desc' },
+      select: { id: true },
+    });
+
+    if (latestTrade && body.notes?.trim()) {
+      await this.prisma.tradeNote.create({
+        data: {
+          tradeId: latestTrade.id,
+          body: body.notes.trim(),
+        },
+      });
+    }
+
+    return { inserted: res.inserted, tradeId: latestTrade?.id ?? null };
+  }
 
   @Get()
   list(@Query() query: TradesQueryDto): Promise<TradeListItemDto[]> {

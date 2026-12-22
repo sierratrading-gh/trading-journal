@@ -1789,5 +1789,17 @@
   "settings.ai.local.dockerHint": "Por defecto: http://127.0.0.1:11434/v1 en local, o http://host.docker.internal:11434/v1 al ejecutar en Docker.",
   "settings.ai.local.visionToggle": "El modelo soporta capturas de gráficos (Visión) — déjalo desactivado para modelos solo texto",
   "settings.ai.local.apiKeyOptional": "Clave API (opcional)",
-  "settings.ai.local.apiKeyHint": "Déjalo vacío para Ollama. Solo es necesario si tu proxy local, LM Studio o vLLM requiere token."
+  "settings.ai.local.apiKeyHint": "Déjalo vacío para Ollama. Solo es necesario si tu proxy local, LM Studio o vLLM requiere token.",
+  "manualTrade.addButton": "+ Añadir operación",
+  "manualTrade.title": "Añadir Operación Manual",
+  "manualTrade.account": "Cuenta",
+  "manualTrade.existing": "Existente",
+  "manualTrade.symbol": "Símbolo / Contrato",
+  "manualTrade.assetClass": "Clase de Activo",
+  "manualTrade.legs": "Ejecuciones",
+  "manualTrade.addLeg": "+ Añadir ejecución",
+  "manualTrade.notes": "Notas (opcional)",
+  "manualTrade.notesPlaceholder": "Contexto del setup o notas de ejecución…",
+  "manualTrade.submit": "Guardar operación",
+  "manualTrade.saved": "Operación manual guardada y reconstruida."
 }

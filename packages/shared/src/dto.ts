@@ -1,4 +1,5 @@
 import type {
+  AssetClass,
   ImportStatus,
   IngestFillMode,
   JobStatus,
@@ -262,6 +263,26 @@ export interface AssignCommissionProfileDto {
 }
 
 /** One row in the trades list. */
+export interface ManualTradeLegDto {
+  side: Side;
+  qty: number;
+  price: number;
+  execTimeUtc: string;
+}
+
+export interface CreateManualTradeDto {
+  accountIdentifier: string;
+  contractSymbol: string;
+  assetClass?: AssetClass;
+  legs: ManualTradeLegDto[];
+  notes?: string;
+}
+
+export interface CreateManualTradeResultDto {
+  inserted: number;
+  tradeId: string | null;
+}
+
 export interface TradeListItemDto {
   id: string;
   accountId: string;

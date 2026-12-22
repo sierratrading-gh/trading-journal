@@ -6,9 +6,10 @@ import { TagsModule } from '../tags/tags.module';
 import { ReconstructionModule } from '../reconstruction/reconstruction.module';
 import { PlaybooksModule } from '../playbooks/playbooks.module';
 import { SettingsModule } from '../settings/settings.module';
+import { LiveModule } from '../live/live.module';
 
 @Module({
-  imports: [MarketDataModule, TagsModule, ReconstructionModule, PlaybooksModule, SettingsModule],
+  imports: [MarketDataModule, TagsModule, ReconstructionModule, PlaybooksModule, SettingsModule, LiveModule],
   providers: [TradesService],
   controllers: [TradesController],
   exports: [TradesService],

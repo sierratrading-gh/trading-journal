@@ -2,6 +2,8 @@ import type {
   AccountDto,
   BrokerConnectionDto,
   CreateBrokerConnectionDto,
+  CreateManualTradeDto,
+  CreateManualTradeResultDto,
   TestBrokerConnectionDraftDto,
   TestBrokerConnectionResultDto,
   UpdateBrokerConnectionDto,
@@ -646,6 +648,8 @@ export const api = {
   },
 
   // --- Broker Connections (live trade-activity sync) -------------------------
+  createManualTrade: (body: CreateManualTradeDto) =>
+    request<CreateManualTradeResultDto>('/trades/manual', { method: 'POST', body: JSON.stringify(body) }),
   listBrokerConnections: () => request<BrokerConnectionDto[]>('/brokers/connections'),
   createBrokerConnection: (body: CreateBrokerConnectionDto) =>
     request<BrokerConnectionDto>('/brokers/connections', { method: 'POST', body: JSON.stringify(body) }),
