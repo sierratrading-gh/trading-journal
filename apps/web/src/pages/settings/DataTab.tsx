@@ -34,8 +34,123 @@ export function DataTab(): JSX.Element {
       <EconCalendarSection />
       <DayTypeSection />
       <ImportsSection />
+      <CustomMarketDataCsvSection />
       <BackupExportSection />
       <MarketDataFilesSection />
+    </div>
+  );
+}
+
+function CustomMarketDataCsvSection(): JSX.Element {
+  const { t } = useTranslation();
+  const f = useFormat();
+  const { push } = useToast();
+  const queryClient = useQueryClient();
+
+  const [contractSymbol, setContractSymbol] = useState('');
+  const [resolution, setResolution] = useState<'1s' | '5s' | '1m'>('1m');
+  const [sourceTimezone, setSourceTimezone] = useState('UTC');
+  const [force, setForce] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleUpload = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (!file || !contractSymbol.trim()) return;
+    setBusy(true);
+    try {
+      const res = await api.uploadMarketDataCsv(file, {
+        contractSymbol: contractSymbol.trim().toUpperCase(),
+        resolution,
+        sourceTimezone: sourceTimezone.trim() || 'UTC',
+        force,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['marketDataFiles'] });
+      await queryClient.invalidateQueries({ queryKey: ['marketDataCoverage'] });
+      push(
+        'success',
+        t('settings.marketDataCsv.uploaded', {
+          bars: res.totalBars,
+          days: res.tradingDays.length,
+          symbol: res.contractSymbol,
+        }),
+      );
+      setFile(null);
+    } catch (err) {
+      push('error', err instanceof ApiRequestError ? f.message(err.payload) : t('common.error'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h2>{t('settings.marketDataCsv.title')}</h2>
+      </div>
+      <form className="card-body stack" onSubmit={(e) => void handleUpload(e)}>
+        <p className="subtle">{t('settings.marketDataCsv.subtitle')}</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
+          <div className="field">
+            <label htmlFor="md-csv-sym">{t('settings.marketDataCsv.symbol')}</label>
+            <input
+              id="md-csv-sym"
+              className="input"
+              value={contractSymbol}
+              onChange={(e) => setContractSymbol(e.target.value)}
+              placeholder="MESM6 / AAPL"
+              required
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="md-csv-res">{t('settings.marketDataCsv.resolution')}</label>
+            <select
+              id="md-csv-res"
+              className="input"
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value as '1s' | '5s' | '1m')}
+            >
+              <option value="1m">1m</option>
+              <option value="5s">5s</option>
+              <option value="1s">1s</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="md-csv-tz">{t('settings.marketDataCsv.timezone')}</label>
+            <input
+              id="md-csv-tz"
+              className="input"
+              value={sourceTimezone}
+              onChange={(e) => setSourceTimezone(e.target.value)}
+              placeholder="UTC"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="md-csv-file">{t('settings.marketDataCsv.file')}</label>
+            <input
+              id="md-csv-file"
+              type="file"
+              accept=".csv,.tsv,.txt"
+              className="input"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
+        </div>
+        <div className="row" style={{ gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <label className="row" style={{ gap: '6px', alignItems: 'center', fontSize: '0.84rem' }}>
+            <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />
+            <span>{t('settings.marketDataCsv.force')}</span>
+          </label>
+          <span className="spacer" />
+          <button
+            type="submit"
+            className="btn btn-sm btn-primary"
+            disabled={busy || !file || !contractSymbol.trim()}
+          >
+            {busy ? t('common.loading') : t('settings.marketDataCsv.uploadButton')}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

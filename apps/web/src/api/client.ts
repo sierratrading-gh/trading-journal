@@ -650,6 +650,32 @@ export const api = {
   // --- Broker Connections (live trade-activity sync) -------------------------
   createManualTrade: (body: CreateManualTradeDto) =>
     request<CreateManualTradeResultDto>('/trades/manual', { method: 'POST', body: JSON.stringify(body) }),
+  uploadMarketDataCsv: async (
+    file: File,
+    opts: { contractSymbol: string; resolution: '1s' | '5s' | '1m'; sourceTimezone: string; force: boolean },
+  ): Promise<{
+    contractSymbol: string;
+    resolution: string;
+    totalBars: number;
+    skippedRows: number;
+    tradingDays: string[];
+  }> => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('contractSymbol', opts.contractSymbol);
+    form.append('resolution', opts.resolution);
+    form.append('sourceTimezone', opts.sourceTimezone);
+    form.append('force', String(opts.force));
+    const res = await fetch(`${BASE}/api/market-data/upload-csv`, { method: 'POST', body: form });
+    if (!res.ok) throw await toError(res);
+    return (await res.json()) as {
+      contractSymbol: string;
+      resolution: string;
+      totalBars: number;
+      skippedRows: number;
+      tradingDays: string[];
+    };
+  },
   listBrokerConnections: () => request<BrokerConnectionDto[]>('/brokers/connections'),
   createBrokerConnection: (body: CreateBrokerConnectionDto) =>
     request<BrokerConnectionDto>('/brokers/connections', { method: 'POST', body: JSON.stringify(body) }),

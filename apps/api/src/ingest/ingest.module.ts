@@ -9,6 +9,7 @@ import { LiveModule } from '../live/live.module';
 import { BrokersModule } from '../brokers/brokers.module';
 import { ApiKeyGuard } from '../common/api-key.guard';
 import { IngestController } from './ingest.controller';
+import { MarketDataUploadController } from './market-data-upload.controller';
 import { IngestService } from './ingest.service';
 
 @Module({
@@ -22,7 +23,7 @@ import { IngestService } from './ingest.service';
     LiveModule,
     BrokersModule,
   ],
-  controllers: [IngestController],
+  controllers: [IngestController, MarketDataUploadController],
   providers: [IngestService, ApiKeyGuard],
   exports: [IngestService],
 })

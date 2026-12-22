@@ -1804,5 +1804,14 @@
   "manualTrade.saved": "Operación manual guardada y reconstruida.",
   "settings.backup.title": "Copia de Seguridad Completa (JSON)",
   "settings.backup.downloadJson": "Descargar respaldo JSON",
-  "settings.backup.subtitle": "Exporta cuentas, operaciones, ejecuciones, notas, etiquetas, playbooks, revisiones, fugas y configuración a un archivo JSON portátil. Se excluyen credenciales cifradas, claves API, capturas y archivos Parquet."
+  "settings.backup.subtitle": "Exporta cuentas, operaciones, ejecuciones, notas, etiquetas, playbooks, revisiones, fugas y configuración a un archivo JSON portátil. Se excluyen credenciales cifradas, claves API, capturas y archivos Parquet.",
+  "settings.marketDataCsv.title": "Subir Datos de Mercado CSV (OHLCV)",
+  "settings.marketDataCsv.subtitle": "Sube tus propias velas OHLCV en CSV/TSV (columnas: time/timestamp/date, open, high, low, close, volume opcional). Se guardan en Parquet por día y recalculan MFE/MAE automáticamente.",
+  "settings.marketDataCsv.symbol": "Contrato / Símbolo",
+  "settings.marketDataCsv.resolution": "Resolución",
+  "settings.marketDataCsv.timezone": "Zona horaria",
+  "settings.marketDataCsv.file": "Archivo OHLCV (.csv/.tsv)",
+  "settings.marketDataCsv.force": "Sobrescribir velas existentes",
+  "settings.marketDataCsv.uploadButton": "Subir velas",
+  "settings.marketDataCsv.uploaded": "Se importaron {{bars}} velas para {{symbol}} en {{days}} día(s)."
 }
