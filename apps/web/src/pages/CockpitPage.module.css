@@ -647,6 +647,58 @@
 .row-running-sep {
   color: var(--color-text-muted);
 }
+/* Copy-traded decision group pill + expandable per-account breakdown. */
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs, 0.75rem);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.group-toggle:hover,
+.group-toggle-open {
+  border-color: var(--color-primary);
+  color: var(--color-text);
+}
+.group-caret {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.group-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken, var(--color-surface-elevated));
+  border: 1px solid var(--color-border);
+}
+.group-member-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: 0.25rem var(--space-2);
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  color: inherit;
+  font-size: var(--font-size-sm);
+  transition: background 0.15s ease;
+}
+.group-member-row:hover {
+  background: var(--color-surface);
+}
+.group-member-account {
+  font-weight: 600;
+  min-width: 7rem;
+}
 /* Holds the grouped strategy/emotion tags plus the per-trade annotations (voice
    notes + screenshots). Column layout lets each section span the row and wrap. */
 .row-review {

@@ -20,11 +20,14 @@ const TYPES: TagType[] = ['strategy', 'emotion'];
  */
 export function TradeTagsHeader({
   tradeId,
+  tradeIds,
   selected,
   decisionTags = [],
   onSaved,
 }: {
   tradeId: string;
+  /** Optional sibling trade ids (for grouped decision cards) so tag toggles sync across all copies. */
+  tradeIds?: readonly string[];
   selected: TagDto[];
   /** Tags applied on sibling copies of this trade's decision but not here — shown as ghost chips; clicking applies here too. */
   decisionTags?: TagDto[];
@@ -37,11 +40,16 @@ export function TradeTagsHeader({
   const { push } = useToast();
   const tags = useTags();
   const selectedIds = new Set(selected.map((tg) => tg.id));
+  const targetIds = tradeIds && tradeIds.length > 0 ? tradeIds : [tradeId];
 
   const setTags = useMutation({
-    mutationFn: (tagIds: string[]) => api.setTradeTags(tradeId, tagIds),
+    mutationFn: async (tagIds: string[]) => {
+      await Promise.all(targetIds.map((id) => api.setTradeTags(id, tagIds)));
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['trade', tradeId] });
+      for (const id of targetIds) {
+        void queryClient.invalidateQueries({ queryKey: ['trade', id] });
+      }
       onSaved?.();
     },
     onError: (err) =>

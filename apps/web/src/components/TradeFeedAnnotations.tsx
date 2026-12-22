@@ -17,6 +17,8 @@ import { AutoTextarea } from './AutoTextarea';
  *  • a thumbnail strip of attached screenshots (click to expand in a lightbox).
  * All writes reuse the trade annotation endpoints; `onSaved` refreshes the session.
  */
+export type FeedScreenshot = TradeScreenshotDto & { tradeId?: string };
+
 export function TradeFeedAnnotations({
   tradeId,
   screenshots,
@@ -24,7 +26,7 @@ export function TradeFeedAnnotations({
   onSaved,
 }: {
   tradeId: string;
-  screenshots: TradeScreenshotDto[];
+  screenshots: FeedScreenshot[];
   noteCount: number;
   onSaved: () => void;
 }): JSX.Element {
@@ -37,7 +39,7 @@ export function TradeFeedAnnotations({
   const [draft, setDraft] = useState<string | null>(null);
   const [imageOpen, setImageOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [lightbox, setLightbox] = useState<TradeScreenshotDto | null>(null);
+  const [lightbox, setLightbox] = useState<FeedScreenshot | null>(null);
 
   const onErr = (err: unknown) =>
     push('error', err instanceof ApiRequestError ? f.message(err.payload) : t('common.error'));
@@ -57,7 +59,7 @@ export function TradeFeedAnnotations({
     onError: onErr,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api.deleteScreenshot(tradeId, id),
+    mutationFn: (shot: FeedScreenshot) => api.deleteScreenshot(shot.tradeId ?? tradeId, shot.id),
     onSuccess: () => onSaved(),
     onError: onErr,
   });
@@ -150,7 +152,7 @@ export function TradeFeedAnnotations({
               title={s.caption ?? s.originalName}
               aria-label={s.caption ?? s.originalName}
             >
-              <img src={api.screenshotUrl(tradeId, s.id)} alt={s.caption ?? s.originalName} loading="lazy" />
+              <img src={api.screenshotUrl(s.tradeId ?? tradeId, s.id)} alt={s.caption ?? s.originalName} loading="lazy" />
             </button>
           ))}
         </div>
@@ -172,7 +174,7 @@ export function TradeFeedAnnotations({
       {lightbox && (
         <div className={styles.lightbox} onClick={() => setLightbox(null)} role="dialog" aria-modal="true">
           <div className={styles.lightboxInner} onClick={(e) => e.stopPropagation()}>
-            <img src={api.screenshotUrl(tradeId, lightbox.id)} alt={lightbox.caption ?? lightbox.originalName} />
+            <img src={api.screenshotUrl(lightbox.tradeId ?? tradeId, lightbox.id)} alt={lightbox.caption ?? lightbox.originalName} />
             <div className={styles.lightboxBar}>
               <span className="subtle">{lightbox.caption ?? lightbox.originalName}</span>
               <span className="spacer" style={{ flex: 1 }} />
@@ -180,7 +182,7 @@ export function TradeFeedAnnotations({
                 className="btn btn-sm btn-danger"
                 disabled={remove.isPending}
                 onClick={() => {
-                  remove.mutate(lightbox.id);
+                  remove.mutate(lightbox);
                   setLightbox(null);
                 }}
               >

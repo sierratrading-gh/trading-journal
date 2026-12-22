@@ -47,6 +47,11 @@ import { ManualTradeModal } from '../components/ManualTradeModal';
 import { PreflightBriefing } from '../components/PreflightBriefing';
 import { TradePickCard } from '../components/TradePickCard';
 import { cx } from '../utils/cx';
+import {
+  buildRunningPnlByGroup,
+  groupCockpitTrades,
+  type CockpitTradeGroup,
+} from '../utils/cockpitFeed';
 import { groupByValence, sortTags } from '../utils/tagGroups';
 import { PNL_MASK } from '../state/PrivacyContext';
 import styles from './CockpitPage.module.css';
@@ -2815,18 +2820,26 @@ function writeFeedPageSize(size: number): void {
 
 function TradeFeed({ session }: { session: CockpitSessionDto }): JSX.Element {
   const { t } = useTranslation();
-  const toReview = session.trades.filter((tr) => tr.status === 'closed' && !tr.reviewed).length;
+  const groups = useMemo(() => groupCockpitTrades(session.trades), [session.trades]);
+  const toReview = useMemo(
+    () => groups.filter((g) => g.status === 'closed' && !g.reviewed).length,
+    [groups],
+  );
   const runningByTrade = useMemo(() => buildRunningPnlByTrade(session.trades), [session.trades]);
+  const runningByGroup = useMemo(
+    () => buildRunningPnlByGroup(groups, runningByTrade),
+    [groups, runningByTrade],
+  );
 
   const [pageSize, setPageSize] = useState(readFeedPageSize);
   const [page, setPage] = useState(1);
-  const total = session.trades.length;
+  const total = groups.length;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   // Clamp in render so a shrinking feed (or a larger page size) never strands the
   // view on an empty page; user clicks always land back in range.
   const currentPage = Math.min(page, pageCount);
   const start = (currentPage - 1) * pageSize;
-  const visible = session.trades.slice(start, start + pageSize);
+  const visible = groups.slice(start, start + pageSize);
 
   const changePageSize = (size: number): void => {
     setPageSize(size);
@@ -2845,12 +2858,13 @@ function TradeFeed({ session }: { session: CockpitSessionDto }): JSX.Element {
           <p className="subtle">{t('cockpit.feed.empty')}</p>
         ) : (
           <div className="stack">
-            {visible.map((tr, i) => (
+            {visible.map((group, i) => (
               <FeedRow
-                key={tr.id}
-                trade={tr}
+                key={group.key}
+                group={group}
                 currency={session.currency ?? 'USD'}
-                runningPnl={runningByTrade.get(tr.id) ?? null}
+                runningPnl={runningByGroup.get(group.key) ?? null}
+                runningByTrade={runningByTrade}
                 isTourSample={i === 0}
               />
             ))}
@@ -2871,14 +2885,16 @@ function TradeFeed({ session }: { session: CockpitSessionDto }): JSX.Element {
 }
 
 function FeedRow({
-  trade,
+  group,
   currency,
   runningPnl,
+  runningByTrade,
   isTourSample,
 }: {
-  trade: CockpitTradeDto;
+  group: CockpitTradeGroup;
   currency: string;
   runningPnl: number | null;
+  runningByTrade: ReadonlyMap<string, number>;
   isTourSample?: boolean;
 }): JSX.Element {
   const { t } = useTranslation();
@@ -2886,8 +2902,17 @@ function FeedRow({
   const refresh = useRefreshSession();
   const { push } = useToast();
   const { maskAccount } = usePrivacy();
-  const isOpen = trade.status === 'open';
-  const pnl = trade.netPnl ?? trade.grossPnl;
+  const [expanded, setExpanded] = useState(false);
+
+  const trade = group.primary;
+  const isOpen = group.status === 'open';
+  const isMixed = group.status === 'mixed';
+  const isClosed = group.status === 'closed';
+  const memberIds = useMemo(() => group.members.map((m) => m.id), [group.members]);
+  const accountNamesTooltip = useMemo(
+    () => group.members.map((m) => maskAccount(m.accountIdentifier)).join(', '),
+    [group.members, maskAccount],
+  );
 
   const review = useMutation({
     mutationFn: (reviewed: boolean) => api.setTradeReviewed(trade.id, reviewed),
@@ -2900,34 +2925,67 @@ function FeedRow({
     <div
       className={cx(
         styles.row,
-        trade.violation && styles.rowViolation,
-        isOpen && !trade.violation && styles.rowOpen,
-        !isOpen && !trade.violation && !trade.reviewed && styles.rowUnreviewed,
+        group.violation && styles.rowViolation,
+        (isOpen || isMixed) && !group.violation && styles.rowOpen,
+        isClosed && !group.violation && !group.reviewed && styles.rowUnreviewed,
       )}
       data-tour={isTourSample ? 'cockpit-trade-row' : undefined}
     >
       {/* The header row links to the trade detail (the only way to add notes /
           screenshots, and the only path to detail for still-open positions); the
-          review toggle sits outside the link, pinned to the far right. */}
+          group expand toggle and review actions sit outside the link. */}
       <div className={styles.rowHeader}>
         <Link className={cx(styles.rowMain, styles.rowMainLink)} to={`/trades/${trade.id}`}>
-          <span className={styles.rowTime}>
-            {f.time((isOpen ? trade.openedAtUtc : trade.closedAtUtc) ?? trade.openedAtUtc)}
-          </span>
-          <span className={styles.rowSym}>{trade.contractSymbol}</span>
-          <DirectionBadge direction={trade.direction} />
-          {trade.violation && (
-            <span className="badge badge-danger">{t('cockpit.feed.violation')}</span>
+          <span className={styles.rowTime}>{f.time(group.displayTimeUtc)}</span>
+          <span className={styles.rowSym}>{group.contractSymbol}</span>
+          <DirectionBadge direction={group.direction} />
+          {group.violation && (
+            <span className="badge badge-danger">
+              {group.isGroup && group.violationCount < group.members.length
+                ? t('cockpit.feed.violationPartial', {
+                    count: group.violationCount,
+                    total: group.members.length,
+                  })
+                : t('cockpit.feed.violation')}
+            </span>
           )}
-          <span className="subtle">{maskAccount(trade.accountIdentifier)}</span>
+          {isMixed && (
+            <span
+              className="badge badge-warning"
+              title={t('cockpit.feed.mixedStatusHint', {
+                open: group.openCount,
+                total: group.members.length,
+              })}
+            >
+              {t('cockpit.feed.mixedStatus', {
+                open: group.openCount,
+                total: group.members.length,
+              })}
+            </span>
+          )}
+          {!group.isGroup && <span className="subtle">{maskAccount(trade.accountIdentifier)}</span>}
           <span className="spacer" />
           {isOpen ? (
-            <OpenBadge openQty={trade.openQty} />
+            <OpenBadge openQty={group.openQty} />
+          ) : isMixed ? (
+            <span className={styles.rowPnl}>
+              <OpenBadge openQty={group.openQty} />
+              {group.combinedPnl !== null && (
+                <CockpitPnl value={group.combinedPnl} currency={currency} r={group.rMultiple} />
+              )}
+            </span>
           ) : (
             <span className={styles.rowPnl}>
-              <CockpitPnl value={pnl} currency={currency} r={trade.rMultiple} />
+              <CockpitPnl value={group.combinedPnl} currency={currency} r={group.rMultiple} />
               {runningPnl != null && (
-                <span className={styles.rowRunning} title={t('cockpit.feed.runningHint')}>
+                <span
+                  className={styles.rowRunning}
+                  title={
+                    group.isGroup
+                      ? t('cockpit.feed.groupRunningHint', { count: group.accountCount })
+                      : t('cockpit.feed.runningHint')
+                  }
+                >
                   <span className={styles.rowRunningSep} aria-hidden>
                     —
                   </span>
@@ -2937,23 +2995,90 @@ function FeedRow({
             </span>
           )}
         </Link>
+        {group.isGroup && (
+          <button
+            type="button"
+            className={cx('badge', styles.groupToggle, expanded && styles.groupToggleOpen)}
+            aria-expanded={expanded}
+            title={t('cockpit.feed.groupToggleHint', {
+              count: group.accountCount,
+              accounts: accountNamesTooltip,
+            })}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            <span className={styles.groupCaret} aria-hidden>
+              {expanded ? '▾' : '▸'}
+            </span>
+            {t('cockpit.feed.groupedAccounts', { count: group.accountCount })}
+          </button>
+        )}
         <div
           className={styles.rowActions}
           data-tour={isTourSample ? 'cockpit-trade-rating' : undefined}
         >
-          <PlanningToggle tradeId={trade.id} planning={trade.planning} onSaved={refresh} compact />
-          <ConfidencePicker tradeId={trade.id} confidence={trade.confidence} onSaved={refresh} compact pending={isOpen} />
-          {!isOpen && (
+          <PlanningToggle tradeId={trade.id} planning={group.planning} onSaved={refresh} compact />
+          <ConfidencePicker
+            tradeId={trade.id}
+            confidence={group.confidence}
+            onSaved={refresh}
+            compact
+            pending={isOpen || isMixed}
+          />
+          {isClosed && (
             <button
-              className={cx('btn btn-sm', styles.rowReviewBtn, trade.reviewed ? '' : 'btn-primary')}
+              className={cx('btn btn-sm', styles.rowReviewBtn, group.reviewed ? '' : 'btn-primary')}
               disabled={review.isPending}
-              onClick={() => review.mutate(!trade.reviewed)}
+              onClick={() => review.mutate(!group.reviewed)}
             >
-              {trade.reviewed ? t('cockpit.feed.reviewed') : t('cockpit.feed.markReviewed')}
+              {group.reviewed ? t('cockpit.feed.reviewed') : t('cockpit.feed.markReviewed')}
             </button>
           )}
         </div>
       </div>
+
+      {/* Expandable per-account breakdown for copy-traded decisions — collapsed by
+          default so the feed stays focused on decisions, one click away to spot a
+          missing account, size mismatch, or copier desync. */}
+      {group.isGroup && expanded && (
+        <div className={styles.groupMembers}>
+          {group.members.map((m) => {
+            const mOpen = m.status === 'open';
+            const mPnl = m.netPnl ?? m.grossPnl;
+            const mRunning = runningByTrade.get(m.id) ?? null;
+            return (
+              <Link key={m.id} className={styles.groupMemberRow} to={`/trades/${m.id}`}>
+                <span className={styles.groupMemberAccount}>{maskAccount(m.accountIdentifier)}</span>
+                <span className={styles.rowTime}>
+                  {f.time((mOpen ? m.openedAtUtc : m.closedAtUtc) ?? m.openedAtUtc)}
+                </span>
+                <span className="subtle">
+                  {t('cockpit.feed.memberQty', { count: mOpen ? Math.abs(m.openQty) : m.qtyTotal })}
+                </span>
+                {m.violation && (
+                  <span className="badge badge-danger">{t('cockpit.feed.violation')}</span>
+                )}
+                <span className="spacer" />
+                {mOpen ? (
+                  <OpenBadge openQty={m.openQty} />
+                ) : (
+                  <span className={styles.rowPnl}>
+                    <CockpitPnl value={mPnl} currency={currency} r={m.rMultiple} />
+                    {mRunning != null && (
+                      <span className={styles.rowRunning} title={t('cockpit.feed.runningHint')}>
+                        <span className={styles.rowRunningSep} aria-hidden>
+                          —
+                        </span>
+                        <CockpitPnl value={mRunning} currency={currency} />
+                      </span>
+                    )}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
+      )}
+
       {/* Annotations row: strategy/emotion tags plus per-trade voice notes + screenshots,
           so the trader can journal without leaving the Cockpit. Open positions get the same
           surface — the strategy and the emotional read are most honest while the trade is
@@ -2962,11 +3087,16 @@ function FeedRow({
         className={styles.rowReview}
         data-tour={isTourSample ? 'cockpit-trade-annotations' : undefined}
       >
-        <TradeTagsHeader tradeId={trade.id} selected={trade.tags} onSaved={refresh} />
+        <TradeTagsHeader
+          tradeId={trade.id}
+          tradeIds={group.isGroup ? memberIds : undefined}
+          selected={group.tags}
+          onSaved={refresh}
+        />
         <TradeFeedAnnotations
           tradeId={trade.id}
-          screenshots={trade.screenshots ?? []}
-          noteCount={trade.noteCount ?? 0}
+          screenshots={group.screenshots}
+          noteCount={group.noteCount}
           onSaved={refresh}
         />
       </div>
