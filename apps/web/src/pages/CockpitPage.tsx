@@ -1450,8 +1450,9 @@ function CloseRecap({ session }: { session: CockpitSessionDto }): JSX.Element {
   const { t } = useTranslation();
   const { hidePnl } = usePrivacy();
   const cur = session.currency ?? 'USD';
-  const unreviewed = session.trades.filter((tr) => tr.status === 'closed' && !tr.reviewed).length;
-  const stillOpen = session.trades.filter((tr) => tr.status === 'open').length;
+  const groups = useMemo(() => groupCockpitTrades(session.trades), [session.trades]);
+  const unreviewed = groups.filter((g) => g.status === 'closed' && !g.reviewed).length;
+  const stillOpen = groups.filter((g) => g.status !== 'closed').length;
 
   return (
     <div className="stack">
@@ -2675,13 +2676,14 @@ function SessionReview({ session, isLive }: { session: CockpitSessionDto; isLive
 /** How the session tracked against the plan + discipline rules (computed from session data). */
 function Adherence({ session }: { session: CockpitSessionDto }): JSX.Element {
   const { t } = useTranslation();
-  const closed = session.trades.filter((tr) => tr.status === 'closed');
-  const reviewed = closed.filter((tr) => tr.reviewed).length;
-  const longs = closed.filter((tr) => tr.direction === 'long').length;
-  const shorts = closed.length - longs;
-  const violations = session.trades.filter((tr) => tr.violation).length;
+  const groups = useMemo(() => groupCockpitTrades(session.trades), [session.trades]);
+  const closedGroups = groups.filter((g) => g.status === 'closed');
+  const reviewed = closedGroups.filter((g) => g.reviewed).length;
+  const longs = closedGroups.filter((g) => g.direction === 'long').length;
+  const shorts = closedGroups.length - longs;
+  const violations = groups.filter((g) => g.violation).length;
   const locked = session.accounts.filter((a) => a.lockedOut).length;
-  const overCap = session.plan?.maxTrades != null && closed.length > session.plan.maxTrades;
+  const overCap = session.plan?.maxTrades != null && closedGroups.length > session.plan.maxTrades;
 
   const score = session.executionScore;
   return (
@@ -2700,11 +2702,11 @@ function Adherence({ session }: { session: CockpitSessionDto }): JSX.Element {
         label={t('cockpit.adherence.trades')}
         node={
           <span className={overCap ? 'pnl-negative' : undefined}>
-            {session.plan?.maxTrades != null ? `${closed.length} / ${session.plan.maxTrades}` : closed.length}
+            {session.plan?.maxTrades != null ? `${closedGroups.length} / ${session.plan.maxTrades}` : closedGroups.length}
           </span>
         }
       />
-      <Stat label={t('cockpit.adherence.reviewed')} value={`${reviewed} / ${closed.length}`} />
+      <Stat label={t('cockpit.adherence.reviewed')} value={`${reviewed} / ${closedGroups.length}`} />
       <Stat
         label={t('cockpit.adherence.bias')}
         value={session.plan?.bias ? t(`cockpit.plan.bias.${session.plan.bias}`, session.plan.bias) : '—'}
@@ -2900,7 +2902,6 @@ function FeedRow({
   const { t } = useTranslation();
   const f = useFormat();
   const refresh = useRefreshSession();
-  const { push } = useToast();
   const { maskAccount } = usePrivacy();
   const [expanded, setExpanded] = useState(false);
 
@@ -2913,13 +2914,6 @@ function FeedRow({
     () => group.members.map((m) => maskAccount(m.accountIdentifier)).join(', '),
     [group.members, maskAccount],
   );
-
-  const review = useMutation({
-    mutationFn: (reviewed: boolean) => api.setTradeReviewed(trade.id, reviewed),
-    onSuccess: refresh,
-    onError: (err) =>
-      push('error', err instanceof ApiRequestError ? f.message(err.payload) : t('common.error')),
-  });
 
   return (
     <div
@@ -2963,7 +2957,11 @@ function FeedRow({
               })}
             </span>
           )}
-          {!group.isGroup && <span className="subtle">{maskAccount(trade.accountIdentifier)}</span>}
+          {!group.isGroup && (
+            <span className={cx('subtle', styles.rowAccount)} title={maskAccount(trade.accountIdentifier)}>
+              {maskAccount(trade.accountIdentifier)}
+            </span>
+          )}
           <span className="spacer" />
           {isOpen ? (
             <OpenBadge openQty={group.openQty} />
@@ -3024,15 +3022,6 @@ function FeedRow({
             compact
             pending={isOpen || isMixed}
           />
-          {isClosed && (
-            <button
-              className={cx('btn btn-sm', styles.rowReviewBtn, group.reviewed ? '' : 'btn-primary')}
-              disabled={review.isPending}
-              onClick={() => review.mutate(!group.reviewed)}
-            >
-              {group.reviewed ? t('cockpit.feed.reviewed') : t('cockpit.feed.markReviewed')}
-            </button>
-          )}
         </div>
       </div>
 

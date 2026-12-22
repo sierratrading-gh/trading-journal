@@ -593,21 +593,31 @@
   gap: var(--space-2);
   flex: 0 0 auto;
 }
-@media (max-width: 600px) {
-  .row-header {
-    flex-wrap: wrap;
-  }
-  .row-actions {
-    flex-wrap: wrap;
-  }
-}
 .row-main {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   flex: 1 1 auto;
   min-width: 0;
+}
+.row-account {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .row-header {
+    flex-wrap: wrap;
+  }
+  .row-main {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .row-actions {
+    flex-wrap: wrap;
+  }
 }
 .row-review-btn {
   flex: 0 0 auto;

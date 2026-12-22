@@ -44,7 +44,7 @@ export interface CockpitTradeGroup {
   violation: boolean;
   /** Count of members with a rule violation. */
   violationCount: number;
-  /** True when all closed members are reviewed (false if any closed member is unreviewed). */
+  /** True when the decision has at least one tag, note, or screenshot across its members. */
   reviewed: boolean;
   /** First non-null planning value across members. */
   planning: CockpitTradeDto['planning'];
@@ -145,8 +145,7 @@ export function groupCockpitTrades(trades: readonly CockpitTradeDto[]): CockpitT
         ? Math.round((rWeightedSum / rWeightTotal) * 100) / 100
         : null;
 
-    const closedMembers = members.filter((m) => m.status === 'closed');
-    const reviewed = closedMembers.length > 0 ? closedMembers.every((m) => m.reviewed) : primary.reviewed;
+    const reviewed = tagMap.size > 0 || noteCount > 0 || screenshots.length > 0;
     const planning = members.find((m) => m.planning !== null)?.planning ?? null;
     const confidence = members.find((m) => m.confidence !== null)?.confidence ?? null;
 

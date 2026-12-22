@@ -140,13 +140,36 @@ describe('groupCockpitTrades', () => {
     expect(g!.violationCount).toBe(1);
   });
 
-  it('marks a closed group reviewed only when every closed member is reviewed', () => {
-    const t1 = makeTrade({ id: 'tr-1', decisionId: 'dec-1', reviewed: true });
-    const t2 = makeTrade({ id: 'tr-2', accountId: 'acc-2', decisionId: 'dec-1', reviewed: false });
-    expect(groupCockpitTrades([t1, t2])[0]!.reviewed).toBe(false);
+  it('derives reviewed from tags, notes, or screenshots (not planning/confidence alone)', () => {
+    const bare = makeTrade({ id: 'tr-1', decisionId: 'dec-1', planning: 'planned', confidence: 4 });
+    expect(groupCockpitTrades([bare])[0]!.reviewed).toBe(false);
 
-    const t2Reviewed = makeTrade({ id: 'tr-2', accountId: 'acc-2', decisionId: 'dec-1', reviewed: true });
-    expect(groupCockpitTrades([t1, t2Reviewed])[0]!.reviewed).toBe(true);
+    const withTag = makeTrade({
+      id: 'tr-2',
+      accountId: 'acc-2',
+      decisionId: 'dec-1',
+      tags: [{ id: 'tag-a', name: 'Breakout', type: 'strategy', color: null, valence: null }],
+    });
+    expect(groupCockpitTrades([bare, withTag])[0]!.reviewed).toBe(true);
+
+    const withNote = makeTrade({ id: 'tr-3', decisionId: 'dec-note', noteCount: 1 });
+    expect(groupCockpitTrades([withNote])[0]!.reviewed).toBe(true);
+
+    const withShot = makeTrade({
+      id: 'tr-4',
+      decisionId: 'dec-shot',
+      screenshots: [
+        {
+          id: 's-1',
+          originalName: 'a.png',
+          mimeType: 'image/png',
+          sizeBytes: 100,
+          caption: null,
+          createdAt: '2026-12-22T14:36:00.000Z',
+        },
+      ],
+    });
+    expect(groupCockpitTrades([withShot])[0]!.reviewed).toBe(true);
   });
 });
 
