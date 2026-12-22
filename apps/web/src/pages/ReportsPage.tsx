@@ -3,13 +3,25 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   BREAKDOWN_DIMENSIONS,
+  CONFIDENCE_UNRATED,
   dayBoundsUtc,
   localPartsInTz,
   tradingDateInTz,
   type AnalyticsQuery,
   type BreakdownDimension,
+  type ConfidenceFilterValue,
+  type ExitType,
+  type TradeConfidence,
+  type TradeDirection,
+  type TradePlanning,
 } from '@trading-journal/shared';
-import { useAccounts, useAnalyticsSummary, useUsedInstruments } from '../hooks/queries';
+import {
+  useAccounts,
+  useAnalyticsSummary,
+  usePlaybooks,
+  useTags,
+  useUsedInstruments,
+} from '../hooks/queries';
 import { useSettings } from '../state/SettingsContext';
 import { useFormat } from '../hooks/useFormat';
 import { BrandStamp } from '../components/BrandMark';
@@ -20,6 +32,12 @@ import { EquityCurveChart } from '../components/EquityCurveChart';
 import { DrawdownChart } from '../components/DrawdownChart';
 import { PnlHistogram } from '../components/PnlHistogram';
 import { BreakdownReport } from '../components/BreakdownReport';
+import {
+  ReportMoreFilters,
+  filterPatchFromBreakdown,
+  type ReportExtraFilters,
+} from '../components/ReportMoreFilters';
+import { sortTags } from '../utils/tagGroups';
 import { PlaybookEdgeCard } from '../components/PlaybookEdgeCard';
 import { ConfidenceCalibrationCard } from '../components/ConfidenceCalibrationCard';
 import { ERatioCard } from '../components/ERatioCard';
@@ -122,9 +140,60 @@ export function ReportsPage(): JSX.Element {
   const denom: NonNullable<AnalyticsQuery['denom']> =
     denomParam === 'points' || denomParam === 'ticks' ? denomParam : 'currency';
   const dimension = (searchParams.get('dim') as BreakdownDimension | null) ?? 'dayOfWeek';
+  const secondaryDimParam = searchParams.get('subdim') as BreakdownDimension | null;
+  const secondaryDimension: BreakdownDimension | null =
+    secondaryDimParam &&
+    (BREAKDOWN_DIMENSIONS as readonly string[]).includes(secondaryDimParam) &&
+    secondaryDimParam !== dimension
+      ? secondaryDimParam
+      : null;
+
+  const splitParam = (key: string): string[] | undefined => {
+    const raw = searchParams.get(key);
+    if (!raw) return undefined;
+    const list = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    return list.length ? list : undefined;
+  };
+  const splitNumParam = (key: string): number[] | undefined => {
+    const list = splitParam(key);
+    if (!list) return undefined;
+    const nums = list.map(Number).filter((n) => Number.isInteger(n));
+    return nums.length ? nums : undefined;
+  };
+  const splitConfParam = (): ConfidenceFilterValue[] | undefined => {
+    const list = splitParam('conf');
+    if (!list) return undefined;
+    return list.map((s) => (s === CONFIDENCE_UNRATED ? CONFIDENCE_UNRATED : (Number(s) as TradeConfidence)));
+  };
+
+  const extraFilters: ReportExtraFilters = {
+    playbookIds: splitParam('pb'),
+    strategyTagIds: splitParam('strat'),
+    emotionTagIds: splitParam('emo'),
+    directions: splitParam('dir') as TradeDirection[] | undefined,
+    sessions: splitParam('sess') as ('premarket' | 'rth' | 'overnight')[] | undefined,
+    hours: splitNumParam('hr'),
+    daysOfWeek: splitNumParam('dow'),
+    plannings: splitParam('plan') as (TradePlanning | '__untagged__')[] | undefined,
+    confidences: splitConfParam(),
+    exitTypes: splitParam('exit') as (ExitType | '__untagged__')[] | undefined,
+    dayTypes: splitParam('dt'),
+    econDays: splitParam('econ'),
+    durationBuckets: splitParam('dur'),
+  };
 
   const accounts = useAccounts();
   const instruments = useUsedInstruments();
+  const playbooksQuery = usePlaybooks();
+  const tagsQuery = useTags();
+  const strategyTags = useMemo(
+    () => sortTags((tagsQuery.data ?? []).filter((tg) => tg.type === 'strategy')),
+    [tagsQuery.data],
+  );
+  const emotionTags = useMemo(
+    () => sortTags((tagsQuery.data ?? []).filter((tg) => tg.type === 'emotion')),
+    [tagsQuery.data],
+  );
   const allIds = (accounts.data ?? []).map((a) => a.id);
   const effectiveSelected = noneSelected ? [] : accountIds.length ? accountIds : allIds;
 
@@ -141,6 +210,7 @@ export function ReportsPage(): JSX.Element {
     net,
     unit,
     denom,
+    ...extraFilters,
   };
 
   const summary = useAnalyticsSummary(query, !noneSelected);
@@ -153,6 +223,52 @@ export function ReportsPage(): JSX.Element {
     }
     setSearchParams(next, { replace: true });
   };
+
+  const updateExtraFilters = (patch: Partial<ReportExtraFilters>) => {
+    const urlPatch: Record<string, string | undefined> = {};
+    const mapArr = (paramKey: string, val: readonly (string | number)[] | undefined) => {
+      urlPatch[paramKey] = val && val.length ? val.join(',') : undefined;
+    };
+    if ('playbookIds' in patch) mapArr('pb', patch.playbookIds);
+    if ('strategyTagIds' in patch) mapArr('strat', patch.strategyTagIds);
+    if ('emotionTagIds' in patch) mapArr('emo', patch.emotionTagIds);
+    if ('directions' in patch) mapArr('dir', patch.directions);
+    if ('sessions' in patch) mapArr('sess', patch.sessions);
+    if ('hours' in patch) mapArr('hr', patch.hours);
+    if ('daysOfWeek' in patch) mapArr('dow', patch.daysOfWeek);
+    if ('plannings' in patch) mapArr('plan', patch.plannings);
+    if ('confidences' in patch) mapArr('conf', patch.confidences);
+    if ('exitTypes' in patch) mapArr('exit', patch.exitTypes);
+    if ('dayTypes' in patch) mapArr('dt', patch.dayTypes);
+    if ('econDays' in patch) mapArr('econ', patch.econDays);
+    if ('durationBuckets' in patch) mapArr('dur', patch.durationBuckets);
+    setParams(urlPatch);
+  };
+
+  const clearExtraFilters = () =>
+    setParams({
+      pb: undefined,
+      strat: undefined,
+      emo: undefined,
+      dir: undefined,
+      sess: undefined,
+      hr: undefined,
+      dow: undefined,
+      plan: undefined,
+      conf: undefined,
+      exit: undefined,
+      dt: undefined,
+      econ: undefined,
+      dur: undefined,
+    });
+
+  const secondaryDimOptions = [
+    { value: '', label: t('reports.breakdown.noSecondary') },
+    ...BREAKDOWN_DIMENSIONS.filter((d) => d !== dimension).map((d) => ({
+      value: d,
+      label: t(`reports.dim.${d}`),
+    })),
+  ];
 
   const rangeOptions = RANGE_PRESETS.map((r) => ({ value: r, label: t(`reports.range.${r}`) }));
   const symbolOptions = [
@@ -277,6 +393,15 @@ export function ReportsPage(): JSX.Element {
           </div>
         </div>
       </div>
+
+      <ReportMoreFilters
+        filters={extraFilters}
+        playbooks={playbooksQuery.data ?? []}
+        strategyTags={strategyTags}
+        emotionTags={emotionTags}
+        onChange={updateExtraFilters}
+        onClearAll={clearExtraFilters}
+      />
 
       {noneSelected ? (
         <div className="card">
@@ -434,6 +559,40 @@ export function ReportsPage(): JSX.Element {
                     <Stat label={t('reports.stats.avgGiveBack')} node={<MaskedPnl><span className="pnl-negative">{stats.avgGiveBackUsd !== null ? money(-stats.avgGiveBackUsd) : '—'}</span></MaskedPnl>} />
                     <Stat label={t('reports.stats.heatRatio')} value={stats.avgHeatRatio !== null ? f.number(stats.avgHeatRatio) : '—'} />
                     <Stat label={t('reports.stats.bestExitUplift')} node={stats.bestExitUpliftUsd !== null ? <MaskedPnl><span className={stats.bestExitUpliftUsd > 0 ? 'pnl-positive' : undefined}>{money(stats.bestExitUpliftUsd)}</span></MaskedPnl> : <>—</>} />
+                    {stats.postExitCount > 0 && (
+                      <>
+                        <Stat
+                          label={t('reports.stats.avgPostExitMfe')}
+                          node={
+                            <MaskedPnl>
+                              <span className="pnl-positive">
+                                {stats.avgPostExitMfeUsd !== null ? money(stats.avgPostExitMfeUsd) : '—'}
+                              </span>
+                            </MaskedPnl>
+                          }
+                        />
+                        <Stat
+                          label={t('reports.stats.medianPostExitMfe')}
+                          node={
+                            <MaskedPnl>
+                              <span className="pnl-positive">
+                                {stats.medianPostExitMfeUsd !== null ? money(stats.medianPostExitMfeUsd) : '—'}
+                              </span>
+                            </MaskedPnl>
+                          }
+                        />
+                        <Stat
+                          label={t('reports.stats.avgPostExitMae')}
+                          node={
+                            <MaskedPnl>
+                              <span className="pnl-negative">
+                                {stats.avgPostExitMaeUsd !== null ? money(-stats.avgPostExitMaeUsd) : '—'}
+                              </span>
+                            </MaskedPnl>
+                          }
+                        />
+                      </>
+                    )}
                   </div>
                 ) : (
                   <EmptyState message={t('detail.stats.noExcursion')} />
@@ -684,11 +843,29 @@ export function ReportsPage(): JSX.Element {
                 <div className="spacer" style={{ flex: 1 }} />
                 <div className="field field-inline">
                   <label>{t('reports.breakdown.dimension')}</label>
-                  <SelectMenu value={dimension} options={dimOptions} onChange={(v) => setParams({ dim: v })} ariaLabel={t('reports.breakdown.dimension')} />
+                  <SelectMenu value={dimension} options={dimOptions} onChange={(v) => setParams({ dim: v, subdim: v === secondaryDimension ? undefined : secondaryDimension ?? undefined })} ariaLabel={t('reports.breakdown.dimension')} />
+                </div>
+                <div className="field field-inline">
+                  <label>{t('reports.breakdown.splitBy')}</label>
+                  <SelectMenu
+                    value={secondaryDimension ?? ''}
+                    options={secondaryDimOptions}
+                    onChange={(v) => setParams({ subdim: v || undefined })}
+                    ariaLabel={t('reports.breakdown.splitBy')}
+                  />
                 </div>
               </div>
               <div className="card-body">
-                <BreakdownReport dimension={dimension} query={query} currency={currency} />
+                <BreakdownReport
+                  dimension={dimension}
+                  secondaryDimension={secondaryDimension}
+                  query={query}
+                  currency={currency}
+                  onFilterGroup={(dim, key) => {
+                    const patch = filterPatchFromBreakdown(dim, key);
+                    if (patch) updateExtraFilters(patch);
+                  }}
+                />
               </div>
             </div>
           </div>

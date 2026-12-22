@@ -418,6 +418,16 @@ function ExcursionStats({ stats, currency }: { stats: CalendarDayStatsDto; curre
           )
         }
       />
+      {stats.maxPostExitMfeUsd != null && (
+        <Stat
+          label={t('calendar.stats.maxPostMfe')}
+          node={
+            <MaskedPnl>
+              <span className="pnl-positive">{f.currency(stats.maxPostExitMfeUsd, cur)}</span>
+            </MaskedPnl>
+          }
+        />
+      )}
     </>
   );
 }

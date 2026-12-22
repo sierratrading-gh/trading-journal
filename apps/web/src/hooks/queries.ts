@@ -55,9 +55,12 @@ export const useCalendarDay = (date: string, accountIds: string[]) =>
   // Empty selection ⇒ all accounts (see useCalendarMonth) — always enabled.
   useQuery(calendarDayQuery(date, accountIds));
 
+const sortedList = <T extends string | number>(arr: readonly T[] | undefined): T[] =>
+  arr && arr.length ? [...arr].sort() : [];
+
 /** Normalize an analytics filter into a stable query key (sorted ids, nulls for absents). */
 const analyticsKey = (q: AnalyticsQuery) => ({
-  accounts: [...(q.accountIds ?? [])].sort(),
+  accounts: sortedList(q.accountIds),
   symbolRoot: q.symbolRoot ?? null,
   contractSymbol: q.contractSymbol ?? null,
   from: q.from ?? null,
@@ -65,6 +68,19 @@ const analyticsKey = (q: AnalyticsQuery) => ({
   net: q.net !== false,
   unit: q.unit ?? 'trade',
   denom: q.denom ?? 'currency',
+  playbookIds: sortedList(q.playbookIds),
+  strategyTagIds: sortedList(q.strategyTagIds),
+  emotionTagIds: sortedList(q.emotionTagIds),
+  directions: sortedList(q.directions),
+  sessions: sortedList(q.sessions),
+  hours: sortedList(q.hours),
+  daysOfWeek: sortedList(q.daysOfWeek),
+  plannings: sortedList(q.plannings),
+  confidences: sortedList(q.confidences),
+  exitTypes: sortedList(q.exitTypes),
+  dayTypes: sortedList(q.dayTypes),
+  econDays: sortedList(q.econDays),
+  durationBuckets: sortedList(q.durationBuckets),
 });
 
 /** Report overview: scorecard stats + equity/drawdown curve + P/L distribution. */
@@ -77,11 +93,15 @@ export const useAnalyticsSummary = (query: AnalyticsQuery, enabled = true) =>
     enabled,
   });
 
-/** One report breakdown (by symbol, day-of-week, setup tag, …) for the same filter. */
-export const useAnalyticsBreakdown = (dimension: BreakdownDimension, query: AnalyticsQuery) =>
+/** One report breakdown (by symbol, day-of-week, setup tag, …) with optional secondary split. */
+export const useAnalyticsBreakdown = (
+  dimension: BreakdownDimension,
+  query: AnalyticsQuery,
+  secondaryDimension?: BreakdownDimension | null,
+) =>
   useQuery({
-    queryKey: ['analyticsBreakdown', dimension, analyticsKey(query)],
-    queryFn: () => api.getAnalyticsBreakdown(dimension, query),
+    queryKey: ['analyticsBreakdown', dimension, secondaryDimension ?? null, analyticsKey(query)],
+    queryFn: () => api.getAnalyticsBreakdown(dimension, query, secondaryDimension),
   });
 
 /** Followed-vs-broken expectancy split per playbook rule (§4.7) for the same filter. */

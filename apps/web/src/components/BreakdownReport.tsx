@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AnalyticsQuery, BreakdownDimension, GroupStat } from '@trading-journal/shared';
 import { useAnalyticsBreakdown } from '../hooks/queries';
@@ -49,20 +49,27 @@ function metric(g: GroupStat, key: SortBy): number | null {
  */
 export function BreakdownReport({
   dimension,
+  secondaryDimension,
   query,
   currency,
+  onFilterGroup,
 }: {
   dimension: BreakdownDimension;
+  secondaryDimension?: BreakdownDimension | null;
   query: AnalyticsQuery;
   currency?: string;
+  onFilterGroup?: (dimension: BreakdownDimension, key: string) => void;
 }): JSX.Element {
   const { t } = useTranslation();
   const { settings } = useSettings();
   const { maskAccount } = usePrivacy();
   const f = useFormat();
-  const breakdown = useAnalyticsBreakdown(dimension, query);
+  const effectiveSecondary =
+    secondaryDimension && secondaryDimension !== dimension ? secondaryDimension : null;
+  const breakdown = useAnalyticsBreakdown(dimension, query, effectiveSecondary);
   const [sortBy, setSortBy] = useState<SortBy>('natural');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const isTag = dimension === 'strategyTag' || dimension === 'emotionTag';
   const groups = breakdown.data?.groups ?? [];
@@ -82,7 +89,8 @@ export function BreakdownReport({
     );
   const maxAbs = Math.max(1, ...groups.map((g) => Math.abs(g.stats.netPnl)));
 
-  const groupLabel = (g: GroupStat): string => groupLabelFor(dimension, g, t, settings.locale);
+  const groupLabel = (g: GroupStat, dim: BreakdownDimension = dimension): string =>
+    groupLabelFor(dim, g, t, settings.locale);
 
   /** Default ordering per dimension: chronological/natural for time dims, best-P/L first otherwise. */
   const naturalCompare = (a: GroupStat, b: GroupStat): number => {
@@ -133,6 +141,7 @@ export function BreakdownReport({
   const exportCsv = () => {
     const headers = [
       t(`reports.dim.${dimension}`),
+      ...(effectiveSecondary ? [t(`reports.dim.${effectiveSecondary}`)] : []),
       t('reports.col.netPnl'),
       t(query.unit === 'decision' ? 'reports.unit.decisions' : 'reports.col.trades'),
       t('reports.col.winRate'),
@@ -141,17 +150,49 @@ export function BreakdownReport({
       t('reports.col.avgWin'),
       t('reports.col.avgLoss'),
     ];
-    const rows = sorted.map((g) => [
-      groupLabel(g),
-      g.stats.netPnl,
-      g.stats.tradeCount,
-      g.stats.winRate,
-      g.stats.profitFactor ?? '',
-      g.stats.expectancy,
-      g.stats.avgWin,
-      g.stats.avgLoss,
-    ]);
-    downloadCsv(`report-${dimension}`, headers, rows);
+    const rows = effectiveSecondary
+      ? sorted.flatMap((g) =>
+          (g.subgroups ?? []).map((sg) => [
+            groupLabel(g, dimension),
+            groupLabel(sg, effectiveSecondary),
+            sg.stats.netPnl,
+            sg.stats.tradeCount,
+            sg.stats.winRate,
+            sg.stats.profitFactor ?? '',
+            sg.stats.expectancy,
+            sg.stats.avgWin,
+            sg.stats.avgLoss,
+          ]),
+        )
+      : sorted.map((g) => [
+          groupLabel(g),
+          g.stats.netPnl,
+          g.stats.tradeCount,
+          g.stats.winRate,
+          g.stats.profitFactor ?? '',
+          g.stats.expectancy,
+          g.stats.avgWin,
+          g.stats.avgLoss,
+        ]);
+    downloadCsv(
+      effectiveSecondary ? `report-${dimension}-by-${effectiveSecondary}` : `report-${dimension}`,
+      headers,
+      rows,
+    );
+  };
+
+  const toggleExpand = (key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const allExpanded = sorted.length > 0 && sorted.every((g) => expanded.has(g.key));
+  const toggleExpandAll = () => {
+    if (allExpanded) setExpanded(new Set());
+    else setExpanded(new Set(sorted.map((g) => g.key)));
   };
 
   if (breakdown.isLoading) return <LoadingState />;
@@ -168,7 +209,12 @@ export function BreakdownReport({
   return (
     <div className="stack">
       {isTag && <p className="subtle">{t('reports.breakdown.tagNote')}</p>}
-      <div className="row">
+      <div className="row" style={{ gap: '8px' }}>
+        {effectiveSecondary && (
+          <button type="button" className="btn btn-sm" onClick={toggleExpandAll}>
+            {allExpanded ? t('reports.breakdown.collapseAll') : t('reports.breakdown.expandAll')}
+          </button>
+        )}
         <div className="spacer" style={{ flex: 1 }} />
         <button className="btn btn-sm" onClick={exportCsv}>
           {t('reports.export.csv')}
@@ -194,29 +240,99 @@ export function BreakdownReport({
             {sorted.map((g) => {
               const pct = (Math.abs(g.stats.netPnl) / maxAbs) * 100;
               const barColor = g.stats.netPnl >= 0 ? 'var(--color-pnl-positive)' : 'var(--color-pnl-negative)';
+              const hasSubs = Boolean(effectiveSecondary && g.subgroups && g.subgroups.length > 0);
+              const isOpen = hasSubs && expanded.has(g.key);
+              const subRows = isOpen
+                ? [...(g.subgroups ?? [])].sort((a, b) => b.stats.netPnl - a.stats.netPnl)
+                : [];
               return (
-                <tr key={g.key}>
-                  {/* Mask account names on screen (privacy); the CSV export keeps the real label. */}
-                  <td>{dimension === 'account' ? maskAccount(groupLabel(g)) : groupLabel(g)}</td>
-                  <td className="num">
-                    <div className={styles.bdCell}>
-                      <DPnl value={g.stats.netPnl} />
-                      <span className={styles.bdBar} style={{ width: `${pct}%`, background: barColor }} />
-                    </div>
-                  </td>
-                  <td className="num">{g.stats.tradeCount}</td>
-                  <td className="num">{f.percent(g.stats.winRate)}</td>
-                  <td className="num">{g.stats.profitFactor !== null ? f.number(g.stats.profitFactor, 2) : '—'}</td>
-                  <td className="num">
-                    <DPnl value={g.stats.expectancy} />
-                  </td>
-                  <td className="num">
-                    <DPnl value={g.stats.avgWin} />
-                  </td>
-                  <td className="num">
-                    <DPnl value={g.stats.avgLoss} />
-                  </td>
-                </tr>
+                <Fragment key={g.key}>
+                  <tr>
+                    {/* Mask account names on screen (privacy); the CSV export keeps the real label. */}
+                    <td>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        {hasSubs && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: '0 5px', minHeight: '20px', fontSize: '0.72rem' }}
+                            onClick={() => toggleExpand(g.key)}
+                            aria-expanded={isOpen}
+                          >
+                            {isOpen ? '▾' : '▸'}
+                          </button>
+                        )}
+                        <span>{dimension === 'account' ? maskAccount(groupLabel(g)) : groupLabel(g)}</span>
+                        {onFilterGroup && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: '0 5px', minHeight: '18px', fontSize: '0.7rem', opacity: 0.7 }}
+                            title={t('reports.breakdown.filterToGroup')}
+                            onClick={() => onFilterGroup(dimension, g.key)}
+                          >
+                            +
+                          </button>
+                        )}
+                      </span>
+                    </td>
+                    <td className="num">
+                      <div className={styles.bdCell}>
+                        <DPnl value={g.stats.netPnl} />
+                        <span className={styles.bdBar} style={{ width: `${pct}%`, background: barColor }} />
+                      </div>
+                    </td>
+                    <td className="num">{g.stats.tradeCount}</td>
+                    <td className="num">{f.percent(g.stats.winRate)}</td>
+                    <td className="num">{g.stats.profitFactor !== null ? f.number(g.stats.profitFactor, 2) : '—'}</td>
+                    <td className="num">
+                      <DPnl value={g.stats.expectancy} />
+                    </td>
+                    <td className="num">
+                      <DPnl value={g.stats.avgWin} />
+                    </td>
+                    <td className="num">
+                      <DPnl value={g.stats.avgLoss} />
+                    </td>
+                  </tr>
+                  {subRows.map((sg) => {
+                    const spct = (Math.abs(sg.stats.netPnl) / maxAbs) * 100;
+                    const sColor = sg.stats.netPnl >= 0 ? 'var(--color-pnl-positive)' : 'var(--color-pnl-negative)';
+                    return (
+                      <tr
+                        key={`${g.key}::${sg.key}`}
+                        style={{ background: 'color-mix(in srgb, var(--surface-2) 60%, transparent)' }}
+                      >
+                        <td style={{ paddingLeft: '32px' }}>
+                          <span className="subtle" style={{ marginRight: '6px' }}>↳</span>
+                          {effectiveSecondary === 'account'
+                            ? maskAccount(groupLabel(sg, effectiveSecondary))
+                            : groupLabel(sg, effectiveSecondary!)}
+                        </td>
+                        <td className="num">
+                          <div className={styles.bdCell}>
+                            <DPnl value={sg.stats.netPnl} />
+                            <span className={styles.bdBar} style={{ width: `${spct}%`, background: sColor }} />
+                          </div>
+                        </td>
+                        <td className="num">{sg.stats.tradeCount}</td>
+                        <td className="num">{f.percent(sg.stats.winRate)}</td>
+                        <td className="num">
+                          {sg.stats.profitFactor !== null ? f.number(sg.stats.profitFactor, 2) : '—'}
+                        </td>
+                        <td className="num">
+                          <DPnl value={sg.stats.expectancy} />
+                        </td>
+                        <td className="num">
+                          <DPnl value={sg.stats.avgWin} />
+                        </td>
+                        <td className="num">
+                          <DPnl value={sg.stats.avgLoss} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
               );
             })}
           </tbody>

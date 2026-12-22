@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { TradeDetailDto } from '@trading-journal/shared';
+import { computeBracketPrices, type BracketUnit, type TradeDetailDto } from '@trading-journal/shared';
 import { api, ApiRequestError } from '../api/client';
 import { useToast } from '../state/ToastContext';
 import { useFormat } from '../hooks/useFormat';
@@ -22,6 +22,7 @@ export function TradeRiskCard({ trade }: { trade: TradeDetailDto }): JSX.Element
   const { stats } = trade;
 
   const [editing, setEditing] = useState(false);
+  const [inputMode, setInputMode] = useState<'price' | BracketUnit>('price');
   const [stopDraft, setStopDraft] = useState('');
   const [targetDraft, setTargetDraft] = useState('');
 
@@ -39,6 +40,7 @@ export function TradeRiskCard({ trade }: { trade: TradeDetailDto }): JSX.Element
   });
 
   const beginEdit = () => {
+    setInputMode('price');
     setStopDraft(stats.manualStopPrice !== null ? String(stats.manualStopPrice) : '');
     setTargetDraft(stats.manualTargetPrice !== null ? String(stats.manualTargetPrice) : '');
     setEditing(true);
@@ -48,7 +50,24 @@ export function TradeRiskCard({ trade }: { trade: TradeDetailDto }): JSX.Element
       const v = Number(s.replace(',', '.'));
       return s.trim() !== '' && Number.isFinite(v) ? v : null;
     };
-    save.mutate({ stopPrice: parse(stopDraft), targetPrice: parse(targetDraft) });
+    const rawStop = parse(stopDraft);
+    const rawTarget = parse(targetDraft);
+    if (inputMode === 'price') {
+      save.mutate({ stopPrice: rawStop, targetPrice: rawTarget });
+      return;
+    }
+    const computed = computeBracketPrices({
+      avgEntry: stats.avgEntry,
+      direction: stats.direction,
+      tickSize: stats.tickSize,
+      pointValue: stats.pointValue,
+      stop: rawStop !== null && rawStop > 0 ? { value: rawStop, unit: inputMode } : null,
+      target: rawTarget !== null && rawTarget > 0 ? { value: rawTarget, unit: inputMode } : null,
+    });
+    save.mutate({
+      stopPrice: rawStop !== null ? computed.stopPrice : null,
+      targetPrice: rawTarget !== null ? computed.targetPrice : null,
+    });
   };
 
   const rClass = (r: number): string | undefined =>
@@ -123,16 +142,41 @@ export function TradeRiskCard({ trade }: { trade: TradeDetailDto }): JSX.Element
           <p className="subtle">{t('risk.estimatedHint')}</p>
         )}
 
+        {stats.manualTargetLegs && stats.manualTargetLegs.length > 0 && !editing && (
+          <p className="subtle" style={{ marginTop: '0.5rem' }}>
+            <strong>{t('risk.scaledTargets')}:</strong>{' '}
+            {stats.manualTargetLegs
+              .map((l) => `${l.weightPct}% @ ${f.price(l.price)} (${l.value} ${t(`bulkRisk.unit.${l.unit}`)})`)
+              .join(' · ')}
+          </p>
+        )}
+
         {editing && (
-          <div className="row" style={{ marginTop: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div className="row" style={{ marginTop: '0.75rem', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+            <select
+              className="input"
+              style={{ width: 'auto' }}
+              value={inputMode}
+              onChange={(e) => {
+                setInputMode(e.target.value as 'price' | BracketUnit);
+                setStopDraft('');
+                setTargetDraft('');
+              }}
+            >
+              <option value="price">{t('risk.mode.price')}</option>
+              <option value="ticks">{t('bulkRisk.unit.ticks')}</option>
+              <option value="points">{t('bulkRisk.unit.points')}</option>
+              <option value="percent">{t('bulkRisk.unit.percent')}</option>
+              <option value="usd">{t('bulkRisk.unit.usd')}</option>
+            </select>
             <div className="field field-inline">
               <label>{t('risk.stopLabel')}</label>
               <input
                 className="input"
                 type="number"
-                step={stats.tickSize}
+                step={inputMode === 'price' ? stats.tickSize : 'any'}
                 value={stopDraft}
-                placeholder={t('risk.pricePlaceholder')}
+                placeholder={inputMode === 'price' ? t('risk.pricePlaceholder') : t(`bulkRisk.unit.${inputMode}`)}
                 onChange={(e) => setStopDraft(e.target.value)}
               />
             </div>
@@ -141,9 +185,9 @@ export function TradeRiskCard({ trade }: { trade: TradeDetailDto }): JSX.Element
               <input
                 className="input"
                 type="number"
-                step={stats.tickSize}
+                step={inputMode === 'price' ? stats.tickSize : 'any'}
                 value={targetDraft}
-                placeholder={t('risk.pricePlaceholder')}
+                placeholder={inputMode === 'price' ? t('risk.pricePlaceholder') : t(`bulkRisk.unit.${inputMode}`)}
                 onChange={(e) => setTargetDraft(e.target.value)}
               />
             </div>

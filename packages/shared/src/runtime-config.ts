@@ -142,15 +142,29 @@ export const DEFAULT_VOICE_CONFIG: VoiceRuntimeConfig = {
 
 export type UpdateVoiceSettingsDto = Partial<VoiceRuntimeConfig>;
 
-// --- Market-data runtime timing ---------------------------------------------
+// --- Market-data runtime timing & post-exit excursion cutoffs ---------------
+
+export type PostExitCutoffMode = 'rth_close' | 'globex_close' | 'custom';
+
+export interface PostExitCutoffRule {
+  mode: PostExitCutoffMode;
+  /** Exchange-tz 24h "HH:MM" used when mode === 'custom' (e.g. "15:30"). */
+  customTime?: string;
+}
 
 export interface MarketDataRuntimeConfig {
   /** Minutes after a market's last live close before Core re-queues its session bars for refresh. */
   refreshDelayMin: number;
+  /** Post-exit MFE/MAE measurement cutoff for trades closed during RTH (09:30–16:00 ET). */
+  postExitCutoffRth: PostExitCutoffRule;
+  /** Post-exit MFE/MAE measurement cutoff for trades closed during Globex/overnight/premarket. */
+  postExitCutoffGlobex: PostExitCutoffRule;
 }
 
 export const DEFAULT_MARKET_DATA_CONFIG: MarketDataRuntimeConfig = {
   refreshDelayMin: 30,
+  postExitCutoffRth: { mode: 'rth_close' },
+  postExitCutoffGlobex: { mode: 'rth_close' },
 };
 
 export type UpdateMarketDataSettingsDto = Partial<MarketDataRuntimeConfig>;
@@ -386,6 +400,25 @@ export function mergeVoiceConfig(base: VoiceRuntimeConfig, override: unknown): V
   };
 }
 
+function mergeCutoffRule(base: PostExitCutoffRule, override: unknown): PostExitCutoffRule {
+  if (!override || typeof override !== 'object' || Array.isArray(override)) {
+    return { ...base };
+  }
+  const o = override as Partial<Record<keyof PostExitCutoffRule, unknown>>;
+  const mode: PostExitCutoffMode =
+    o.mode === 'rth_close' || o.mode === 'globex_close' || o.mode === 'custom'
+      ? o.mode
+      : base.mode;
+  const rawTime = typeof o.customTime === 'string' ? o.customTime.trim() : '';
+  const customTime =
+    mode === 'custom'
+      ? /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime)
+        ? rawTime
+        : base.customTime ?? '16:00'
+      : undefined;
+  return customTime ? { mode, customTime } : { mode };
+}
+
 export function mergeMarketDataConfig(
   base: MarketDataRuntimeConfig,
   override: unknown,
@@ -393,6 +426,8 @@ export function mergeMarketDataConfig(
   const o = (override ?? {}) as Partial<Record<keyof MarketDataRuntimeConfig, unknown>>;
   return {
     refreshDelayMin: Math.round(clampNum(o.refreshDelayMin, 0, 240, base.refreshDelayMin)),
+    postExitCutoffRth: mergeCutoffRule(base.postExitCutoffRth, o.postExitCutoffRth),
+    postExitCutoffGlobex: mergeCutoffRule(base.postExitCutoffGlobex, o.postExitCutoffGlobex),
   };
 }
 

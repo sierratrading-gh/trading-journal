@@ -81,6 +81,9 @@ export interface AnalyticsTradeInput {
    * compared against grossPnl it prices the give-back vs the disciplined ideal exit.
    */
   bestExitUsd: number | null;
+  /** Post-exit continuation MFE/MAE in account currency (or report denom); null when unavailable. */
+  postExitMfeUsd?: number | null;
+  postExitMaeUsd?: number | null;
 }
 
 /** The headline metric block — the same shape powers the scorecard and every group. */
@@ -129,6 +132,15 @@ export interface StatBlock {
   /** Total currency the risk-constrained ideal exit would add over realized (signed);
    *  null when no trade had a best-exit. The dollar cost of exit timing. */
   bestExitUpliftUsd: number | null;
+  // --- Post-exit continuation stats — over trades with post-exit excursion data ONLY.
+  /** Trades carrying post-exit MFE/MAE data. */
+  postExitCount: number;
+  /** Mean post-exit MFE in currency (or report denom); null when none. */
+  avgPostExitMfeUsd: number | null;
+  /** Median post-exit MFE in currency (or report denom); null when none. */
+  medianPostExitMfeUsd: number | null;
+  /** Mean post-exit MAE in currency (or report denom); null when none. */
+  avgPostExitMaeUsd: number | null;
   // --- R-multiple stats — over trades that have a risk denominator ONLY.
   // Quietly partial by design: absence of a stop is a style, never a violation.
   /** Trades carrying a usable initial risk, attributed or estimated (the R sample size). */
@@ -179,6 +191,8 @@ export interface GroupStat {
   key: string;
   label: string;
   stats: StatBlock;
+  /** Optional nested secondary-dimension breakdown when `secondaryDimension` is requested. */
+  subgroups?: GroupStat[];
 }
 
 /** One bar of the P/L-per-trade distribution. */
@@ -359,6 +373,10 @@ export function summarize(trades: readonly AnalyticsTradeInput[]): StatBlock {
   let heatCount = 0;
   let bestExitUpliftSum = 0;
   let bestExitCount = 0;
+  let postExitMfeSum = 0;
+  let postExitMaeSum = 0;
+  let postExitMaeCount = 0;
+  const postExitMfeValues: number[] = [];
   let rSum = 0;
   let rCount = 0;
   let rAttributedCount = 0;
@@ -435,6 +453,14 @@ export function summarize(trades: readonly AnalyticsTradeInput[]): StatBlock {
       bestExitUpliftSum += t.bestExitUsd - t.grossPnl;
       bestExitCount += 1;
     }
+    if (t.postExitMfeUsd !== undefined && t.postExitMfeUsd !== null) {
+      postExitMfeSum += t.postExitMfeUsd;
+      postExitMfeValues.push(t.postExitMfeUsd);
+    }
+    if (t.postExitMaeUsd !== undefined && t.postExitMaeUsd !== null) {
+      postExitMaeSum += t.postExitMaeUsd;
+      postExitMaeCount += 1;
+    }
     if (t.initialRiskUsd !== null && t.initialRiskUsd > 0) {
       const r = t.pnl / t.initialRiskUsd;
       rSum += r;
@@ -497,6 +523,12 @@ export function summarize(trades: readonly AnalyticsTradeInput[]): StatBlock {
     avgGiveBackUsd: giveBackCount ? round2(giveBackSum / giveBackCount) : null,
     avgHeatRatio: heatCount ? heatSum / heatCount : null,
     bestExitUpliftUsd: bestExitCount ? round2(bestExitUpliftSum) : null,
+    postExitCount: postExitMfeValues.length,
+    avgPostExitMfeUsd: postExitMfeValues.length ? round2(postExitMfeSum / postExitMfeValues.length) : null,
+    medianPostExitMfeUsd: postExitMfeValues.length
+      ? round2(quantile(postExitMfeValues.sort((a, b) => a - b), 0.5))
+      : null,
+    avgPostExitMaeUsd: postExitMaeCount ? round2(postExitMaeSum / postExitMaeCount) : null,
     rCount,
     rCoverage: tradeCount ? rCount / tradeCount : null,
     rAttributedCount,

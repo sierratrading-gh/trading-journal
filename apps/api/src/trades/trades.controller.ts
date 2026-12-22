@@ -1,11 +1,31 @@
-import { Body, Controller, Get, Param, Patch, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import {
   RULE_CHECK_STATUSES,
   TRADE_PLANNINGS,
   CONFIDENCE_UNRATED,
+  type BulkRiskOverwriteMode,
+  type BulkSetTradeRiskDto,
+  type BulkSetTradeRiskResultDto,
+  type BulkTradeTagsDto,
   type ConfidenceFilterValue,
+  type ManualTargetLeg,
+  type MissingSetupTradeDto,
   type TradeConfidence,
   type TradePlanning,
   type RuleCheckStatus,
@@ -38,6 +58,26 @@ class SetTradePlaybookBody {
 class SetTradeRiskBody {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber() stopPrice?: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber() targetPrice?: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsArray() targetLegs?: ManualTargetLeg[] | null;
+}
+
+class BulkSetTradeRiskBody implements BulkSetTradeRiskDto {
+  @IsArray() @IsString({ each: true }) tradeIds!: string[];
+  @IsIn(['leave', 'set', 'clear']) stopAction!: 'leave' | 'set' | 'clear';
+  @IsOptional() @IsObject() stop?: BulkSetTradeRiskDto['stop'];
+  @IsIn(['leave', 'set_fixed', 'set_scaled', 'clear'])
+  targetAction!: 'leave' | 'set_fixed' | 'set_scaled' | 'clear';
+  @IsOptional() @IsObject() target?: BulkSetTradeRiskDto['target'];
+  @IsOptional() @IsArray() targetLegs?: BulkSetTradeRiskDto['targetLegs'];
+  @IsOptional() @IsIn(['missing_only', 'overwrite_non_manual', 'overwrite_all'])
+  overwriteMode?: BulkRiskOverwriteMode;
+  @IsOptional() @IsObject() overrides?: BulkSetTradeRiskDto['overrides'];
+}
+
+class BulkTradeTagsBody implements BulkTradeTagsDto {
+  @IsArray() @IsString({ each: true }) tradeIds!: string[];
+  @IsString() strategyTagId!: string;
+  @IsOptional() @IsBoolean() replaceStrategy?: boolean;
 }
 
 /** Planned/unplanned judgement: a member value sets it, explicit null clears it back to unset. */
@@ -58,6 +98,10 @@ class TradesQueryDto {
   @IsOptional() @IsIn(['asc', 'desc']) sortDir?: 'asc' | 'desc';
   /** Comma-separated confidence filter: levels 1–5 and/or `unrated` (e.g. `5,4,unrated`). */
   @IsOptional() @Matches(/^(?:[1-5]|unrated)(?:,(?:[1-5]|unrated))*$/) confidence?: string;
+  /** Comma-separated strategy tag IDs. */
+  @IsOptional() @IsString() strategyTagIds?: string;
+  /** '1' ⇒ closed trades with zero strategy tags. */
+  @IsOptional() @IsIn(['0', '1']) missingStrategyTag?: '0' | '1';
 }
 
 /** Conviction at entry: 1–5 sets it, explicit null clears it back to not rated. */
@@ -86,11 +130,20 @@ export class TradesController {
 
   @Get()
   list(@Query() query: TradesQueryDto): Promise<TradeListItemDto[]> {
-    const { accounts, confidence, ...rest } = query;
+    const { accounts, confidence, strategyTagIds, missingStrategyTag, ...rest } = query;
     const accountIds = accounts
       ? accounts.split(',').map((s) => s.trim()).filter(Boolean)
       : undefined;
-    return this.trades.list({ ...rest, accountIds, confidence: parseConfidenceFilter(confidence) } as TradesQuery);
+    const parsedStrategyIds = strategyTagIds
+      ? strategyTagIds.split(',').map((s) => s.trim()).filter(Boolean)
+      : undefined;
+    return this.trades.list({
+      ...rest,
+      accountIds,
+      confidence: parseConfidenceFilter(confidence),
+      strategyTagIds: parsedStrategyIds,
+      missingStrategyTag: missingStrategyTag === '1',
+    } as TradesQuery);
   }
 
   /**
@@ -102,6 +155,31 @@ export class TradesController {
   unrated(@Query() query: UnratedTradesQueryDto): Promise<{ unratedIds: string[] }> {
     const ids = query.ids.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200);
     return this.trades.unratedIds(ids).then((unratedIds) => ({ unratedIds }));
+  }
+
+  /** Closed trades among `ids` that still lack a Strategy tag (for Mandatory Setups banner). */
+  @Get('missing-setup')
+  missingSetup(@Query() query: UnratedTradesQueryDto): Promise<{ trades: MissingSetupTradeDto[] }> {
+    const ids = query.ids.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200);
+    return this.trades.missingSetupTrades(ids).then((trades) => ({ trades }));
+  }
+
+  /** Bulk-apply fixed or scaled bracket SL/TP levels across selected trades. */
+  @Patch('bulk-risk')
+  bulkRisk(@Body() body: BulkSetTradeRiskBody): Promise<BulkSetTradeRiskResultDto> {
+    return this.trades.bulkSetRisk(body);
+  }
+
+  /** Bulk-assign a Strategy tag across selected trades (cascading across decision peers). */
+  @Patch('bulk-tags')
+  bulkTags(@Body() body: BulkTradeTagsBody): Promise<{ updatedCount: number }> {
+    return this.trades.bulkSetStrategyTag(body);
+  }
+
+  /** Recompute in-trade and post-exit excursions across all closed trades (e.g. after cutoff change). */
+  @Post('recompute-excursions')
+  recomputeExcursions(): Promise<{ count: number }> {
+    return this.trades.recomputeAllExcursions().then((count) => ({ count }));
   }
 
   @Get(':id')

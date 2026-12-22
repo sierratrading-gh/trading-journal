@@ -2243,6 +2243,26 @@ function SessionStats({ session }: { session: CockpitSessionDto }): JSX.Element 
               )
             }
           />
+          <Stat
+            label={t('cockpit.stat.avgPostMfe')}
+            node={
+              st.avgPostExitMfeUsd != null ? (
+                <CockpitPnl value={st.avgPostExitMfeUsd} currency={cur} />
+              ) : (
+                <Dash />
+              )
+            }
+          />
+          <Stat
+            label={t('cockpit.stat.maxPostMfe')}
+            node={
+              st.maxPostExitMfeUsd != null ? (
+                <CockpitPnl value={st.maxPostExitMfeUsd} currency={cur} />
+              ) : (
+                <Dash />
+              )
+            }
+          />
           <Stat label={t('cockpit.stat.volume')} value={f.number(st.totalVolume)} />
           <Stat
             label={t('cockpit.stat.commissions')}

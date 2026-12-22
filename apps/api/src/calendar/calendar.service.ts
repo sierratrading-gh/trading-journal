@@ -272,6 +272,7 @@ export class CalendarService {
       closedAtSec: Math.floor((t.closedAtUtc ?? t.openedAtUtc).getTime() / 1000),
       mfeUsd: decToNum(t.mfeUsd),
       maeUsd: decToNum(t.maeUsd),
+      postExitMfeUsd: decToNum(t.postExitMfeUsd),
       rMultiple: decToNum(t.rMultiple),
       riskEstimated: t.riskSource === 'estimated',
     }));

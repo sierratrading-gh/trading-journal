@@ -13,11 +13,15 @@ import {
   parseSttReplacements,
   type ChartColorRole,
   type Locale,
+  type PostExitCutoffMode,
+  type PostExitCutoffRule,
   type RiskSettings,
   type SttComputeType,
   type SttDevice,
   type VoiceRuntimeConfig,
 } from '@trading-journal/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../../api/client';
 import { useSettings } from '../../state/SettingsContext';
 import { useToast } from '../../state/ToastContext';
 import { useTour } from '../../tour/TourContext';
@@ -44,7 +48,117 @@ export function PreferencesTab(): JSX.Element {
         <VoiceNotesSection />
       </div>
       <RiskEstimateSection />
+      <PostExitCutoffSection />
       <ChartColorsSection />
+    </div>
+  );
+}
+
+function PostExitCutoffSection(): JSX.Element {
+  const { t } = useTranslation();
+  const { settings, update } = useSettings();
+  const { push } = useToast();
+  const queryClient = useQueryClient();
+  const md = settings.marketData;
+
+  const [rthRule, setRthRule] = useState<PostExitCutoffRule>(md.postExitCutoffRth);
+  const [globexRule, setGlobexRule] = useState<PostExitCutoffRule>(md.postExitCutoffGlobex);
+
+  useEffect(() => {
+    setRthRule(md.postExitCutoffRth);
+    setGlobexRule(md.postExitCutoffGlobex);
+  }, [md.postExitCutoffRth, md.postExitCutoffGlobex]);
+
+  const saveRule = async (
+    key: 'postExitCutoffRth' | 'postExitCutoffGlobex',
+    next: PostExitCutoffRule,
+  ) => {
+    try {
+      await update({ marketData: { ...md, [key]: next } });
+      push('success', t('settings.saved'));
+    } catch {
+      push('error', t('common.error'));
+    }
+  };
+
+  const recompute = useMutation({
+    mutationFn: () => api.recomputeExcursions(),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['trades'] });
+      void queryClient.invalidateQueries({ queryKey: ['trade'] });
+      void queryClient.invalidateQueries({ queryKey: ['analyticsSummary'] });
+      void queryClient.invalidateQueries({ queryKey: ['cockpitSession'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendarDay'] });
+      push('success', t('settings.postExit.recomputedToast', { count: res.count }));
+    },
+    onError: () => push('error', t('common.error')),
+  });
+
+  const renderRule = (
+    id: string,
+    label: string,
+    rule: PostExitCutoffRule,
+    onChange: (next: PostExitCutoffRule) => void,
+  ) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+        <select
+          id={id}
+          className="input"
+          style={{ width: 'auto', minWidth: '220px' }}
+          value={rule.mode}
+          onChange={(e) => {
+            const mode = e.target.value as PostExitCutoffMode;
+            const next: PostExitCutoffRule =
+              mode === 'custom' ? { mode, customTime: rule.customTime ?? '16:00' } : { mode };
+            onChange(next);
+          }}
+        >
+          <option value="rth_close">{t('settings.postExit.mode.rth_close')}</option>
+          <option value="globex_close">{t('settings.postExit.mode.globex_close')}</option>
+          <option value="custom">{t('settings.postExit.mode.custom')}</option>
+        </select>
+        {rule.mode === 'custom' && (
+          <input
+            type="time"
+            className="input"
+            style={{ width: 'auto' }}
+            value={rule.customTime ?? '16:00'}
+            onChange={(e) => onChange({ mode: 'custom', customTime: e.target.value })}
+          />
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h2>{t('settings.postExit.title')}</h2>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={recompute.isPending}
+          onClick={() => recompute.mutate()}
+        >
+          {recompute.isPending ? t('common.working') : t('settings.postExit.recomputeBtn')}
+        </button>
+      </div>
+      <div className="card-body stack">
+        <p className="subtle">{t('settings.postExit.subtitle')}</p>
+        <div className="row" style={{ gap: '20px', flexWrap: 'wrap' }}>
+          {renderRule('post-exit-rth', t('settings.postExit.rthLabel'), rthRule, (next) => {
+            setRthRule(next);
+            void saveRule('postExitCutoffRth', next);
+          })}
+          {renderRule('post-exit-globex', t('settings.postExit.globexLabel'), globexRule, (next) => {
+            setGlobexRule(next);
+            void saveRule('postExitCutoffGlobex', next);
+          })}
+        </div>
+      </div>
     </div>
   );
 }

@@ -35,7 +35,13 @@ import type { TranslatableMessage } from './messages';
 import type { ImportTemplate } from './import';
 import type { ChartColors } from './chart';
 import type { CockpitSettings } from './cockpit';
-import type { RiskSettings } from './risk';
+import type {
+  BracketLegInput,
+  ManualTargetLeg,
+  RiskSettings,
+  ScaledTargetLegInput,
+  TargetUnit,
+} from './risk';
 import type { TourSettings } from './tour';
 import type {
   AiProviderId,
@@ -281,8 +287,19 @@ export interface TradeListItemDto {
   currency: string;
   mfePoints: number | null;
   maePoints: number | null;
+  postExitMfePoints?: number | null;
+  postExitMaePoints?: number | null;
+  postExitMfeUsd?: number | null;
+  postExitStoppedOut?: boolean | null;
   /** True when a chart can be drawn (market data ready for the trade's window). */
   hasMarketData: boolean;
+  /** Tags applied to this trade (strategy + emotion). */
+  tags?: TagDto[];
+  /** Instrument tick size & point value (powers client-side bulk bracket preview). */
+  tickSize?: number;
+  pointValue?: number;
+  initialStopPrice?: number | null;
+  initialTargetPrice?: number | null;
   /** Derived decision (copy-fleet logical trade) this trade belongs to, once regrouped. */
   decisionId: string | null;
   /** True when the user manually overrode this trade's decision grouping (merge/split). */
@@ -425,6 +442,20 @@ export interface TradeStatsDto {
   /** The user-entered legs of the override, for the editor (null = automatic). */
   manualStopPrice: number | null;
   manualTargetPrice: number | null;
+  /** Optional scaled take-profit legs persisted from Bulk Edit / manual bracket entry. */
+  manualTargetLegs?: ManualTargetLeg[] | null;
+  /** Last active protective stop order price at trade close (captures trailed stops). */
+  closingStopPrice?: number | null;
+  // --- Post-exit continuation MFE/MAE (from final exit qty until stop hit or session cutoff).
+  postExitMfePoints?: number | null;
+  postExitMaePoints?: number | null;
+  postExitMfeUsd?: number | null;
+  postExitMaeUsd?: number | null;
+  postExitMfeAtUtc?: string | null;
+  postExitCutoffUtc?: string | null;
+  postExitStopPrice?: number | null;
+  postExitStoppedOut?: boolean | null;
+  postExitStoppedAtUtc?: string | null;
   currency: string;
   pointValue: number;
   tickSize: number;
@@ -435,6 +466,48 @@ export interface SetTradeRiskDto {
   /** Price, or null to clear the leg. Omitted legs are left unchanged. */
   stopPrice?: number | null;
   targetPrice?: number | null;
+  targetLegs?: ManualTargetLeg[] | null;
+}
+
+export type BulkRiskOverwriteMode = 'missing_only' | 'overwrite_non_manual' | 'overwrite_all';
+
+/** Body of PATCH /trades/bulk-risk — apply fixed/scaled bracket SL/TP across trades. */
+export interface BulkSetTradeRiskDto {
+  tradeIds: string[];
+  stopAction: 'leave' | 'set' | 'clear';
+  stop?: BracketLegInput;
+  targetAction: 'leave' | 'set_fixed' | 'set_scaled' | 'clear';
+  target?: { value: number; unit: TargetUnit };
+  targetLegs?: ScaledTargetLegInput[];
+  overwriteMode?: BulkRiskOverwriteMode;
+  /** Per-trade manual outlier price overrides applied after formula calculation. */
+  overrides?: Record<string, { stopPrice?: number | null; targetPrice?: number | null }>;
+}
+
+export interface BulkSetTradeRiskResultDto {
+  updatedCount: number;
+  skippedCount: number;
+}
+
+/** Body of PATCH /trades/bulk-tags — bulk assign/replace Strategy tag across selected trades. */
+export interface BulkTradeTagsDto {
+  tradeIds: string[];
+  /** Strategy tag id to assign (replaces any existing strategy tag when replaceStrategy is true). */
+  strategyTagId: string;
+  replaceStrategy?: boolean;
+}
+
+/** Compact closed-trade summary returned by GET /trades/missing-setup for the live banner. */
+export interface MissingSetupTradeDto {
+  id: string;
+  accountId: string;
+  accountIdentifier: string;
+  contractSymbol: string;
+  direction: TradeDirection;
+  closedAtUtc: string;
+  netPnl: number | null;
+  grossPnl: number | null;
+  currency: string;
 }
 
 export interface BarDto {
@@ -1037,6 +1110,10 @@ export interface TradesQuery {
    * the web so the React Query key is stable regardless of selection order.
    */
   confidence?: ConfidenceFilterValue[];
+  /** Filter to trades carrying any of these strategy tag IDs. */
+  strategyTagIds?: string[];
+  /** When true, filter to closed trades that have zero strategy tags. */
+  missingStrategyTag?: boolean;
   /**
    * Which timestamp `from`/`to` filter on. 'opened' (default) keeps the legacy
    * inclusive open-time range; 'closed' filters realized (closed) trades on
@@ -1170,6 +1247,10 @@ export interface CalendarDayStatsDto {
   maxMaeUsd: number | null;
   /** Trades that carried excursion data (the coverage behind the two extremes). */
   excursionTrades: number;
+  /** Post-exit continuation MFE extremes/mean across closed trades with post-exit data. */
+  maxPostExitMfeUsd?: number | null;
+  avgPostExitMfeUsd?: number | null;
+  postExitTrades?: number;
   totalVolume: number;
   totalCommission: number;
   totalFees: number;
@@ -1423,6 +1504,10 @@ export interface CockpitTradeDto {
   maeUsd: number | null;
   /** Fraction of the favourable move actually captured, 0..1. */
   mfeEfficiency: number | null;
+  /** Post-exit continuation MFE/MAE in currency; null when unavailable. */
+  postExitMfeUsd?: number | null;
+  postExitMaeUsd?: number | null;
+  postExitStoppedOut?: boolean | null;
   hasCommissionData: boolean;
   currency: string;
   /** True once the trader has marked this trade reviewed in the Cockpit. */
@@ -1826,6 +1911,20 @@ export interface AnalyticsQuery {
    * like the currency handling (summing points across instruments is journal convention).
    */
   denom?: 'currency' | 'points' | 'ticks';
+  /** Combinable page-wide report filters (multi-select; '__untagged__' matches null/empty). */
+  playbookIds?: string[];
+  strategyTagIds?: string[];
+  emotionTagIds?: string[];
+  directions?: TradeDirection[];
+  sessions?: ('premarket' | 'rth' | 'overnight')[];
+  hours?: number[];
+  daysOfWeek?: number[];
+  plannings?: (TradePlanning | '__untagged__')[];
+  confidences?: ConfidenceFilterValue[];
+  exitTypes?: (ExitType | '__untagged__')[];
+  dayTypes?: string[];
+  econDays?: string[];
+  durationBuckets?: string[];
 }
 
 /** Overview scorecard + equity/drawdown curve + P/L distribution for the filter. */
@@ -1875,6 +1974,8 @@ export interface AnalyticsSummaryDto {
 /** One report breakdown: the dimension and its per-group stat blocks (unsorted). */
 export interface AnalyticsBreakdownDto {
   dimension: BreakdownDimension;
+  /** Present when a 2-level nested breakdown was requested. */
+  secondaryDimension?: BreakdownDimension | null;
   groups: GroupStat[];
   currency: string | null;
 }

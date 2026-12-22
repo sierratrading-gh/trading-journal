@@ -308,3 +308,59 @@ export function fullGlobexSessionBoundsUtc(
     toMs: closeMs + bufferMinutes * 60_000,
   };
 }
+
+/**
+ * Resolve the UTC epoch-ms cutoff until which post-exit MFE/MAE should be measured
+ * for a closed trade.
+ *
+ * - Trades closed inside RTH [09:30, 16:00) exchange-tz use `rules.rth`.
+ * - Trades closed outside RTH (overnight/premarket/post-RTH) use `rules.globex`.
+ * - Default for both is `rth_close` (16:00 ET of that Globex session's tradingDate).
+ * - If a trade closed at or after the resolved cutoff (e.g. a 16:15 ET post-RTH exit
+ *   when cutoff is `rth_close`), it falls back to the Globex session close (17:00 ET)
+ *   so post-RTH trades still receive post-exit tracking through end of session.
+ */
+export function resolvePostExitCutoffUtc(
+  closedAtUtcMs: number,
+  rules: {
+    rth: { mode: 'rth_close' | 'globex_close' | 'custom'; customTime?: string };
+    globex: { mode: 'rth_close' | 'globex_close' | 'custom'; customTime?: string };
+  },
+  timeZone = 'America/New_York',
+  /** Optional UTC epoch ms of the next trade's open on the same account & instrument — caps the window. */
+  nextTradeOpenedAtMs?: number | null,
+): number {
+  const tradingDate = globexSessionDate(closedAtUtcMs, timeZone);
+  const [y, m, d] = tradingDate.split('-').map(Number) as [number, number, number];
+  const rthOpenMs = zonedWallClockToUtcMs(y, m, d, RTH_OPEN.hour, RTH_OPEN.minute, 0, timeZone);
+  const rthCloseMs = zonedWallClockToUtcMs(y, m, d, RTH_CLOSE.hour, RTH_CLOSE.minute, 0, timeZone);
+  const globexCloseMs = zonedWallClockToUtcMs(y, m, d, GLOBEX_FULL_CLOSE.hour, GLOBEX_FULL_CLOSE.minute, 0, timeZone);
+
+  const isRth = closedAtUtcMs >= rthOpenMs && closedAtUtcMs < rthCloseMs;
+  const rule = isRth ? rules.rth : rules.globex;
+
+  let cutoffMs: number;
+  if (rule.mode === 'globex_close') {
+    cutoffMs = globexCloseMs;
+  } else if (rule.mode === 'custom' && rule.customTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(rule.customTime)) {
+    const [ch, cm] = rule.customTime.split(':').map(Number) as [number, number];
+    // Hours >= 18 belong to the previous calendar day of this Globex session.
+    const targetDate = ch >= GLOBEX_OPEN_HOUR ? addDaysYmd(tradingDate, -1) : tradingDate;
+    const [ty, tm, td] = targetDate.split('-').map(Number) as [number, number, number];
+    cutoffMs = Math.min(globexCloseMs, zonedWallClockToUtcMs(ty, tm, td, ch, cm, 0, timeZone));
+  } else {
+    cutoffMs = rthCloseMs;
+  }
+
+  // If the trade closed at or after the configured cutoff (e.g. post-RTH 16:15 ET),
+  // fall back to Globex close (17:00 ET).
+  if (closedAtUtcMs >= cutoffMs && closedAtUtcMs < globexCloseMs) {
+    cutoffMs = globexCloseMs;
+  }
+
+  // Never extend past the next trade's entry on the same account & instrument.
+  if (nextTradeOpenedAtMs !== undefined && nextTradeOpenedAtMs !== null && Number.isFinite(nextTradeOpenedAtMs)) {
+    cutoffMs = Math.min(cutoffMs, nextTradeOpenedAtMs);
+  }
+  return cutoffMs;
+}

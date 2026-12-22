@@ -13,6 +13,7 @@ import { api, ApiRequestError } from '../../api/client';
 import { useReadinessChecks, useTags } from '../../hooks/queries';
 import { useFormat } from '../../hooks/useFormat';
 import { useToast } from '../../state/ToastContext';
+import { useSettings } from '../../state/SettingsContext';
 import { cx } from '../../utils/cx';
 import { groupByValence, sortTags } from '../../utils/tagGroups';
 import { PlaybooksSection } from './PlaybooksSection';
@@ -26,9 +27,48 @@ const TAG_SETS: TagType[] = ['strategy', 'emotion', 'session'];
 export function JournalingTab(): JSX.Element {
   return (
     <div className="stack">
+      <MandatorySetupSection />
       <MentalReadinessSection />
       <TagsSection />
       <PlaybooksSection />
+    </div>
+  );
+}
+
+function MandatorySetupSection(): JSX.Element {
+  const { t } = useTranslation();
+  const { settings, update } = useSettings();
+  const { push } = useToast();
+  const enabled = settings.cockpit.requireStrategyTag;
+
+  const toggle = async (next: boolean) => {
+    try {
+      await update({ cockpit: { ...settings.cockpit, requireStrategyTag: next } });
+      push('success', t('settings.saved'));
+    } catch {
+      push('error', t('common.error'));
+    }
+  };
+
+  return (
+    <div className="card">
+      <div className="card-header">
+        <h2>{t('settings.mandatorySetup.title')}</h2>
+      </div>
+      <div className="card-body">
+        <label className="row" style={{ gap: '10px', alignItems: 'flex-start', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => void toggle(e.target.checked)}
+            style={{ marginTop: '3px' }}
+          />
+          <span>
+            <strong>{t('settings.mandatorySetup.label')}</strong>
+            <div className="subtle">{t('settings.mandatorySetup.hint')}</div>
+          </span>
+        </label>
+      </div>
     </div>
   );
 }

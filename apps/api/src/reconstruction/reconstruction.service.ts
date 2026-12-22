@@ -1,13 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { reconstructTrades, computeExcursion, computeExcursionCurve } from '@trading-journal/reconstruction';
+import {
+  reconstructTrades,
+  computeExcursion,
+  computeExcursionCurve,
+  computePostExitExcursion,
+} from '@trading-journal/reconstruction';
 import {
   ATTRIBUTED_RISK_SOURCES,
+  DEFAULT_DISPLAY_TIMEZONE,
+  DEFAULT_MARKET_DATA_CONFIG,
   DEFAULT_RISK_SETTINGS,
   E_RATIO_HORIZONS_SEC,
   median,
+  mergeMarketDataConfig,
   mergeRiskSettings,
+  resolvePostExitCutoffUtc,
   type EngineExecution,
+  type MarketDataRuntimeConfig,
   type ReconstructedTrade,
   type RiskSettings,
 } from '@trading-journal/shared';
@@ -45,6 +55,11 @@ export class ReconstructionService {
   private async riskSettings(): Promise<RiskSettings> {
     const row = await this.prisma.appSetting.findUnique({ where: { key: 'risk' } });
     return mergeRiskSettings(DEFAULT_RISK_SETTINGS, row?.value as unknown);
+  }
+
+  private async marketDataSettings(): Promise<MarketDataRuntimeConfig> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: 'marketData' } });
+    return mergeMarketDataConfig(DEFAULT_MARKET_DATA_CONFIG, row?.value as unknown);
   }
 
   /**
@@ -212,6 +227,7 @@ export class ReconstructionService {
         data: {
           initialStopPrice: r.initialStopPrice,
           initialTargetPrice: r.initialTargetPrice,
+          closingStopPrice: r.closingStopPrice,
           initialRiskPoints: r.initialRiskPoints,
           initialRiskUsd: r.initialRiskUsd,
           rMultiple: r.rMultiple,
@@ -258,10 +274,38 @@ export class ReconstructionService {
    */
   async computeExcursionsForTrades(tradeIds: string[]): Promise<void> {
     if (tradeIds.length === 0) return;
-    await this.computeExcursionsFor({ id: { in: tradeIds }, status: 'closed' });
+    // Also include any immediately preceding closed trade on the same (account, instrument)
+    // whose post-exit window extended past one of these trades' entry time, so its
+    // post-exit MFE/MAE is automatically trimmed to stop at the new entry.
+    const seeds = await this.prisma.trade.findMany({
+      where: { id: { in: tradeIds } },
+      select: { id: true, accountId: true, instrumentId: true, openedAtUtc: true },
+    });
+    const expanded = new Set(tradeIds);
+    for (const s of seeds) {
+      const prev = await this.prisma.trade.findFirst({
+        where: {
+          accountId: s.accountId,
+          instrumentId: s.instrumentId,
+          status: 'closed',
+          id: { not: s.id },
+          closedAtUtc: { lte: s.openedAtUtc },
+          postExitCutoffUtc: { gt: s.openedAtUtc },
+        },
+        select: { id: true },
+        orderBy: { closedAtUtc: 'desc' },
+      });
+      if (prev) expanded.add(prev.id);
+    }
+    await this.computeExcursionsFor({ id: { in: [...expanded] }, status: 'closed' });
   }
 
-  private async computeExcursionsFor(where: Prisma.TradeWhereInput): Promise<void> {
+  /** Recompute in-trade and post-exit excursions across all closed trades (e.g. after cutoff change). */
+  async computeExcursionsForAllClosed(): Promise<number> {
+    return this.computeExcursionsFor({ status: 'closed' });
+  }
+
+  private async computeExcursionsFor(where: Prisma.TradeWhereInput): Promise<number> {
     const trades = await this.prisma.trade.findMany({
       where,
       include: {
@@ -269,6 +313,43 @@ export class ReconstructionService {
         executionLinks: { include: { execution: true }, orderBy: { ordinal: 'asc' } },
       },
     });
+    if (trades.length === 0) return 0;
+
+    // Preload sorted open timestamps (both open & closed trades) per (accountId, instrumentId)
+    // so each closed trade's post-exit MFE/MAE window is capped at the next trade's entry.
+    const accountIds = [...new Set(trades.map((t) => t.accountId))];
+    const instrumentIds = [...new Set(trades.map((t) => t.instrumentId))];
+    const peerOpens = await this.prisma.trade.findMany({
+      where: { accountId: { in: accountIds }, instrumentId: { in: instrumentIds } },
+      select: { id: true, accountId: true, instrumentId: true, openedAtUtc: true },
+      orderBy: { openedAtUtc: 'asc' },
+    });
+    const opensByPair = new Map<string, Array<{ id: string; openedMs: number }>>();
+    for (const p of peerOpens) {
+      const key = `${p.accountId}|${p.instrumentId}`;
+      const list = opensByPair.get(key);
+      const item = { id: p.id, openedMs: p.openedAtUtc.getTime() };
+      if (list) list.push(item);
+      else opensByPair.set(key, [item]);
+    }
+    const nextTradeOpenMs = (trade: { id: string; accountId: string; instrumentId: string; closedAtUtc: Date }): number | null => {
+      const list = opensByPair.get(`${trade.accountId}|${trade.instrumentId}`);
+      if (!list) return null;
+      const closeMs = trade.closedAtUtc.getTime();
+      for (const item of list) {
+        if (item.id === trade.id) continue;
+        if (item.openedMs >= closeMs) return item.openedMs;
+      }
+      return null;
+    };
+
+    const mdCfg = await this.marketDataSettings();
+    const cutoffRules = {
+      rth: mdCfg.postExitCutoffRth,
+      globex: mdCfg.postExitCutoffGlobex,
+    };
+    const exchangeTz = DEFAULT_DISPLAY_TIMEZONE;
+    let processed = 0;
 
     for (const trade of trades) {
       const engineExecs: EngineExecution[] = trade.executionLinks.map((link) => ({
@@ -288,6 +369,7 @@ export class ReconstructionService {
       const [rt] = reconstructTrades(engineExecs);
       if (!rt) continue;
 
+      const pointValue = trade.instrument.pointValue.toNumber();
       const bars = await this.marketData.readBarsForTrade(
         trade.contractSymbol,
         trade.openedAtUtc,
@@ -303,7 +385,7 @@ export class ReconstructionService {
       // MAE, exactly as they did before the estimator existed.
       const attributedRiskUsd =
         trade.riskSource === 'estimated' ? null : (trade.initialRiskUsd?.toNumber() ?? null);
-      const exc = computeExcursion(rt, bars, trade.instrument.pointValue.toNumber(), attributedRiskUsd);
+      const exc = computeExcursion(rt, bars, pointValue, attributedRiskUsd);
 
       const hasData = exc.barsConsidered > 0;
       // Holding-time excursion curve, stored per-contract (÷ peak size) so the
@@ -319,6 +401,69 @@ export class ReconstructionService {
               mae: round6(p.maePoints / size),
             }))
           : Prisma.DbNull;
+
+      // Post-exit continuation excursion: measured from the final flattening exit price
+      // scaled by the contracts held at final exit (lastExitQty), stopping if price hits
+      // the effective protective stop before the configured session cutoff.
+      let postExitData: {
+        postExitMfePoints: number | null;
+        postExitMaePoints: number | null;
+        postExitMfeUsd: number | null;
+        postExitMaeUsd: number | null;
+        postExitMfeAtUtc: Date | null;
+        postExitCutoffUtc: Date | null;
+        postExitStopPrice: number | null;
+        postExitStoppedOut: boolean | null;
+        postExitStoppedAtUtc: Date | null;
+      } = {
+        postExitMfePoints: null,
+        postExitMaePoints: null,
+        postExitMfeUsd: null,
+        postExitMaeUsd: null,
+        postExitMfeAtUtc: null,
+        postExitCutoffUtc: null,
+        postExitStopPrice: null,
+        postExitStoppedOut: null,
+        postExitStoppedAtUtc: null,
+      };
+
+      if (trade.closedAtUtc) {
+        const closedAtMs = trade.closedAtUtc.getTime();
+        const nextOpenMs = nextTradeOpenMs({
+          id: trade.id,
+          accountId: trade.accountId,
+          instrumentId: trade.instrumentId,
+          closedAtUtc: trade.closedAtUtc,
+        });
+        const cutoffUtcMs = resolvePostExitCutoffUtc(closedAtMs, cutoffRules, exchangeTz, nextOpenMs);
+        const { lastExitPrice, lastExitQty } = this.computeFinalExit(rt, engineExecs, trade);
+        const postExitStopPrice = this.resolvePostExitStop(trade);
+        const post = computePostExitExcursion(
+          {
+            direction: trade.direction,
+            closedAtMs,
+            cutoffUtcMs,
+            lastExitPrice,
+            lastExitQty,
+            stopPrice: postExitStopPrice,
+            exitedViaStop: trade.exitType === 'stop_out',
+          },
+          bars,
+          pointValue,
+        );
+        postExitData = {
+          postExitMfePoints: post.postExitMfePoints,
+          postExitMaePoints: post.postExitMaePoints,
+          postExitMfeUsd: post.postExitMfeUsd,
+          postExitMaeUsd: post.postExitMaeUsd,
+          postExitMfeAtUtc: post.postExitMfeAtUtcMs !== null ? new Date(post.postExitMfeAtUtcMs) : null,
+          postExitCutoffUtc: new Date(cutoffUtcMs),
+          postExitStopPrice,
+          postExitStoppedOut: post.postExitStoppedOut,
+          postExitStoppedAtUtc: post.postExitStoppedAtUtcMs !== null ? new Date(post.postExitStoppedAtUtcMs) : null,
+        };
+      }
+
       await this.prisma.trade.update({
         where: { id: trade.id },
         data: {
@@ -330,9 +475,73 @@ export class ReconstructionService {
           bestExitPoints: hasData ? exc.bestExitPoints : null,
           bestExitUsd: hasData ? exc.bestExitUsd : null,
           excursionCurve,
+          ...postExitData,
         },
       });
+      processed += 1;
     }
+    return processed;
+  }
+
+  /**
+   * Extract the final flattening exit's contract count and volume-weighted price.
+   * For a 4-lot trade that scaled out 2 early and closed the remaining 2 at 5910,
+   * returns `{ lastExitQty: 2, lastExitPrice: 5910 }`.
+   */
+  private computeFinalExit(
+    rt: ReconstructedTrade,
+    engineExecs: readonly EngineExecution[],
+    trade: { direction: 'long' | 'short'; qtyTotal: number; avgExit: Prisma.Decimal | null; avgEntry: Prisma.Decimal },
+  ): { lastExitPrice: number; lastExitQty: number } {
+    const lastSeg = rt.positionSegments.at(-1);
+    const lastExitQty = lastSeg && Math.abs(lastSeg.position) > 0 ? Math.abs(lastSeg.position) : trade.qtyTotal;
+    const exitSide = trade.direction === 'long' ? 'sell' : 'buy';
+
+    // Walk backwards across exit-side fills until we account for `lastExitQty` contracts.
+    let remaining = lastExitQty;
+    let weightedSum = 0;
+    let filled = 0;
+    for (let i = engineExecs.length - 1; i >= 0 && remaining > 0; i -= 1) {
+      const ex = engineExecs[i]!;
+      if (ex.side !== exitSide) continue;
+      const take = Math.min(remaining, ex.qty);
+      weightedSum += ex.price * take;
+      filled += take;
+      remaining -= take;
+    }
+
+    const fallbackPrice = decToNum(trade.avgExit) ?? decToNumReq(trade.avgEntry);
+    const lastExitPrice = filled > 0 ? weightedSum / filled : fallbackPrice;
+    return { lastExitPrice, lastExitQty };
+  }
+
+  /**
+   * Effective stop boundary for post-exit runner survival:
+   * 1. `closingStopPrice` (actual active/trailed stop order at close)
+   * 2. `manualStopPrice ?? initialStopPrice`
+   * 3. Implied stop from estimated reference risk (`avgEntry ∓ initialRiskPoints`)
+   * 4. `null` (no stop inferred ⇒ scan to cutoff unstopped)
+   */
+  private resolvePostExitStop(trade: {
+    direction: 'long' | 'short';
+    avgEntry: Prisma.Decimal;
+    closingStopPrice: Prisma.Decimal | null;
+    manualStopPrice: Prisma.Decimal | null;
+    initialStopPrice: Prisma.Decimal | null;
+    initialRiskPoints: Prisma.Decimal | null;
+  }): number | null {
+    const direct =
+      decToNum(trade.closingStopPrice) ??
+      decToNum(trade.manualStopPrice) ??
+      decToNum(trade.initialStopPrice);
+    if (direct !== null) return direct;
+
+    const riskPts = decToNum(trade.initialRiskPoints);
+    if (riskPts !== null && riskPts > 0) {
+      const entry = decToNumReq(trade.avgEntry);
+      return trade.direction === 'long' ? entry - riskPts : entry + riskPts;
+    }
+    return null;
   }
 
   /**

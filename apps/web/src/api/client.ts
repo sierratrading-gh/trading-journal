@@ -11,6 +11,9 @@ import type {
   AnalyticsQuery,
   AnalyticsSummaryDto,
   BreakdownDimension,
+  BulkSetTradeRiskDto,
+  BulkSetTradeRiskResultDto,
+  BulkTradeTagsDto,
   CalendarDayDto,
   CalendarMonthDto,
   CockpitSessionDto,
@@ -53,6 +56,7 @@ import type {
   MarketDataCoverageDto,
   MarketDataFilesPage,
   MarketDataFilesQuery,
+  MissingSetupTradeDto,
   ConnectedProviderDto,
   SetTradeRiskDto,
   SettingsDto,
@@ -147,6 +151,8 @@ function tradesQs(query: TradesQuery): string {
   if (query.symbolRoot) params.set('symbolRoot', query.symbolRoot);
   if (query.contractSymbol) params.set('contractSymbol', query.contractSymbol);
   if (query.confidence?.length) params.set('confidence', query.confidence.join(','));
+  if (query.strategyTagIds?.length) params.set('strategyTagIds', query.strategyTagIds.join(','));
+  if (query.missingStrategyTag) params.set('missingStrategyTag', '1');
   if (query.dateField) params.set('dateField', query.dateField);
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);
@@ -167,6 +173,19 @@ function analyticsParams(query: AnalyticsQuery): URLSearchParams {
   if (query.net === false) params.set('net', '0');
   if (query.unit === 'decision') params.set('unit', 'decision');
   if (query.denom && query.denom !== 'currency') params.set('denom', query.denom);
+  if (query.playbookIds?.length) params.set('playbookIds', query.playbookIds.join(','));
+  if (query.strategyTagIds?.length) params.set('strategyTagIds', query.strategyTagIds.join(','));
+  if (query.emotionTagIds?.length) params.set('emotionTagIds', query.emotionTagIds.join(','));
+  if (query.directions?.length) params.set('directions', query.directions.join(','));
+  if (query.sessions?.length) params.set('sessions', query.sessions.join(','));
+  if (query.hours?.length) params.set('hours', query.hours.join(','));
+  if (query.daysOfWeek?.length) params.set('daysOfWeek', query.daysOfWeek.join(','));
+  if (query.plannings?.length) params.set('plannings', query.plannings.join(','));
+  if (query.confidences?.length) params.set('confidences', query.confidences.join(','));
+  if (query.exitTypes?.length) params.set('exitTypes', query.exitTypes.join(','));
+  if (query.dayTypes?.length) params.set('dayTypes', query.dayTypes.join(','));
+  if (query.econDays?.length) params.set('econDays', query.econDays.join(','));
+  if (query.durationBuckets?.length) params.set('durationBuckets', query.durationBuckets.join(','));
   return params;
 }
 
@@ -220,6 +239,18 @@ export const api = {
   /** Which of these trades still lack a confidence rating (decision-aware) — the 10s reminder check. */
   getUnratedTrades: (ids: string[]) =>
     request<{ unratedIds: string[] }>(`/trades/unrated?ids=${encodeURIComponent(ids.join(','))}`),
+  /** Closed trades among `ids` lacking a Strategy tag (decision-aware) — Mandatory Setups banner. */
+  getMissingSetupTrades: (ids: string[]) =>
+    request<{ trades: MissingSetupTradeDto[] }>(`/trades/missing-setup?ids=${encodeURIComponent(ids.join(','))}`),
+  /** Bulk-apply fixed or scaled bracket SL/TP across selected trades. */
+  bulkSetTradeRisk: (body: BulkSetTradeRiskDto) =>
+    request<BulkSetTradeRiskResultDto>('/trades/bulk-risk', { method: 'PATCH', body: JSON.stringify(body) }),
+  /** Bulk-assign a Strategy tag across selected trades (cascading across decision peers). */
+  bulkSetStrategyTag: (body: BulkTradeTagsDto) =>
+    request<{ updatedCount: number }>('/trades/bulk-tags', { method: 'PATCH', body: JSON.stringify(body) }),
+  /** Recompute in-trade and post-exit excursions across all closed trades. */
+  recomputeExcursions: () =>
+    request<{ count: number }>('/trades/recompute-excursions', { method: 'POST' }),
 
   /** Toggle a trade as its session day's best trade (SMB ritual). */
   setBestTradeOfDay: (tradeId: string, best: boolean) =>
@@ -436,9 +467,16 @@ export const api = {
     const p = analyticsParams(query).toString();
     return request<AnalyticsSummaryDto>(`/analytics/summary${p ? `?${p}` : ''}`);
   },
-  getAnalyticsBreakdown: (dimension: BreakdownDimension, query: AnalyticsQuery) => {
+  getAnalyticsBreakdown: (
+    dimension: BreakdownDimension,
+    query: AnalyticsQuery,
+    secondaryDimension?: BreakdownDimension | null,
+  ) => {
     const params = analyticsParams(query);
     params.set('dimension', dimension);
+    if (secondaryDimension && secondaryDimension !== dimension) {
+      params.set('secondaryDimension', secondaryDimension);
+    }
     return request<AnalyticsBreakdownDto>(`/analytics/breakdown?${params.toString()}`);
   },
   getPlaybookEdge: (query: AnalyticsQuery) => {

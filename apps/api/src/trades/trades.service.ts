@@ -1,10 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type Instrument, type Trade } from '@prisma/client';
+import { Prisma, type Instrument, type Tag, type Trade } from '@prisma/client';
 import {
   cockpitSessionBounds,
+  computeBracketPrices,
+  type BulkSetTradeRiskDto,
+  type BulkSetTradeRiskResultDto,
+  type BulkTradeTagsDto,
   type ChartMarkerDto,
   type DecisionAnnotationsDto,
   type ExecutionDto,
+  type ManualTargetLeg,
+  type MissingSetupTradeDto,
   type PlaybookDto,
   type TagDto,
   type TradeDetailDto,
@@ -41,11 +47,16 @@ const SORTABLE = new Set<string>([
   'durationSec',
   'mfePoints',
   'maePoints',
+  'postExitMfePoints',
   'rMultiple',
   'confidence',
 ]);
 
-type TradeWithInstrument = Trade & { instrument: Instrument; account: { identifier: string } };
+type TradeWithInstrument = Trade & {
+  instrument: Instrument;
+  account: { identifier: string };
+  tags?: Array<{ tag: Tag }>;
+};
 
 /** Round money to whole cents (per-fill commission display). */
 function round2(n: number): number {
@@ -77,10 +88,221 @@ export class TradesService {
       data: {
         ...(body.stopPrice !== undefined ? { manualStopPrice: body.stopPrice } : {}),
         ...(body.targetPrice !== undefined ? { manualTargetPrice: body.targetPrice } : {}),
+        ...(body.targetLegs !== undefined
+          ? {
+              manualTargetLegs:
+                body.targetLegs === null
+                  ? Prisma.DbNull
+                  : (body.targetLegs as unknown as Prisma.InputJsonValue),
+            }
+          : {}),
       },
     });
     await this.reconstruction.attributeRiskForAccount(trade.accountId, [id]);
+    await this.reconstruction.computeExcursionsForTrades([id]);
     return this.detail(id);
+  }
+
+  /**
+   * Bulk-apply fixed or scaled bracket SL/TP levels across selected trades.
+   * Respects `overwriteMode` per leg and per-trade `overrides`, then re-attributes
+   * risk and recomputes post-exit excursions for affected trades.
+   */
+  async bulkSetRisk(body: BulkSetTradeRiskDto): Promise<BulkSetTradeRiskResultDto> {
+    const uniqueIds = [...new Set(body.tradeIds)].filter(Boolean);
+    if (uniqueIds.length === 0) return { updatedCount: 0, skippedCount: 0 };
+
+    const trades = await this.prisma.trade.findMany({
+      where: { id: { in: uniqueIds } },
+      include: { instrument: true },
+    });
+    const mode = body.overwriteMode ?? 'missing_only';
+    const overrides = body.overrides ?? {};
+
+    const canWriteLeg = (existingEffective: Prisma.Decimal | null, existingManual: Prisma.Decimal | null): boolean => {
+      if (mode === 'overwrite_all') return true;
+      if (mode === 'overwrite_non_manual') return existingManual === null;
+      return existingEffective === null && existingManual === null;
+    };
+
+    const updates: Array<{ id: string; accountId: string; data: Prisma.TradeUpdateInput }> = [];
+    let skippedCount = 0;
+
+    for (const trade of trades) {
+      const avgEntry = decToNumReq(trade.avgEntry);
+      const tickSize = decToNumReq(trade.instrument.tickSize);
+      const pointValue = decToNumReq(trade.instrument.pointValue);
+      const existingStopDist = decToNum(trade.initialRiskPoints);
+
+      const computed = computeBracketPrices({
+        avgEntry,
+        direction: trade.direction,
+        tickSize,
+        pointValue,
+        stop: body.stopAction === 'set' ? (body.stop ?? null) : null,
+        existingStopDistancePoints: existingStopDist,
+        target: body.targetAction === 'set_fixed' ? (body.target ?? null) : null,
+        scaledTargets: body.targetAction === 'set_scaled' ? (body.targetLegs ?? null) : null,
+      });
+
+      const override = overrides[trade.id];
+      const data: Prisma.TradeUpdateInput = {};
+      let touched = false;
+
+      // Stop leg
+      if (override && override.stopPrice !== undefined) {
+        data.manualStopPrice = override.stopPrice;
+        touched = true;
+      } else if (body.stopAction === 'clear') {
+        data.manualStopPrice = null;
+        touched = true;
+      } else if (body.stopAction === 'set' && computed.stopPrice !== null) {
+        if (canWriteLeg(trade.initialStopPrice, trade.manualStopPrice)) {
+          data.manualStopPrice = computed.stopPrice;
+          touched = true;
+        }
+      }
+
+      // Target leg
+      if (override && override.targetPrice !== undefined) {
+        data.manualTargetPrice = override.targetPrice;
+        data.manualTargetLegs = Prisma.DbNull;
+        touched = true;
+      } else if (body.targetAction === 'clear') {
+        data.manualTargetPrice = null;
+        data.manualTargetLegs = Prisma.DbNull;
+        touched = true;
+      } else if (
+        (body.targetAction === 'set_fixed' || body.targetAction === 'set_scaled') &&
+        computed.targetPrice !== null
+      ) {
+        if (canWriteLeg(trade.initialTargetPrice, trade.manualTargetPrice)) {
+          data.manualTargetPrice = computed.targetPrice;
+          data.manualTargetLegs = computed.targetLegs
+            ? (computed.targetLegs as unknown as Prisma.InputJsonValue)
+            : Prisma.DbNull;
+          touched = true;
+        }
+      }
+
+      if (touched) {
+        updates.push({ id: trade.id, accountId: trade.accountId, data });
+      } else {
+        skippedCount += 1;
+      }
+    }
+
+    if (updates.length > 0) {
+      await this.prisma.$transaction(
+        updates.map((u) => this.prisma.trade.update({ where: { id: u.id }, data: u.data })),
+      );
+      const byAccount = new Map<string, string[]>();
+      for (const u of updates) {
+        const list = byAccount.get(u.accountId) ?? [];
+        list.push(u.id);
+        byAccount.set(u.accountId, list);
+      }
+      for (const [accountId, ids] of byAccount) {
+        await this.reconstruction.attributeRiskForAccount(accountId, ids);
+      }
+      await this.reconstruction.computeExcursionsForTrades(updates.map((u) => u.id));
+    }
+
+    return { updatedCount: updates.length, skippedCount };
+  }
+
+  /**
+   * Bulk-assign a Strategy tag across selected trades (expanding to decision peers so
+   * copy-fleet decisions stay consistent).
+   */
+  async bulkSetStrategyTag(body: BulkTradeTagsDto): Promise<{ updatedCount: number }> {
+    const uniqueIds = [...new Set(body.tradeIds)].filter(Boolean);
+    if (uniqueIds.length === 0) return { updatedCount: 0 };
+
+    const tag = await this.prisma.tag.findUnique({ where: { id: body.strategyTagId } });
+    if (!tag || tag.type !== 'strategy') {
+      throw AppException.of('error.notFound', { resource: 'tag' }, 404);
+    }
+
+    const selected = await this.prisma.trade.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, decisionId: true },
+    });
+    const decisionIds = [...new Set(selected.map((t) => t.decisionId).filter((d): d is string => d !== null))];
+    const peers = decisionIds.length
+      ? await this.prisma.trade.findMany({
+          where: { decisionId: { in: decisionIds } },
+          select: { id: true },
+        })
+      : [];
+    const targetIds = [...new Set([...selected.map((t) => t.id), ...peers.map((p) => p.id)])];
+    if (targetIds.length === 0) return { updatedCount: 0 };
+
+    const replace = body.replaceStrategy !== false;
+    await this.prisma.$transaction(async (tx) => {
+      if (replace) {
+        const strategyTags = await tx.tag.findMany({ where: { type: 'strategy' }, select: { id: true } });
+        const stratIds = strategyTags.map((s) => s.id);
+        if (stratIds.length > 0) {
+          await tx.tradeTag.deleteMany({
+            where: { tradeId: { in: targetIds }, tagId: { in: stratIds } },
+          });
+        }
+      }
+      await tx.tradeTag.createMany({
+        data: targetIds.map((tradeId) => ({ tradeId, tagId: tag.id })),
+        skipDuplicates: true,
+      });
+    });
+
+    return { updatedCount: targetIds.length };
+  }
+
+  /** Closed trades among `ids` that still lack a Strategy tag (decision-aware). */
+  async missingSetupTrades(ids: string[]): Promise<MissingSetupTradeDto[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.trade.findMany({
+      where: { id: { in: ids }, status: 'closed' },
+      include: {
+        account: { select: { identifier: true } },
+        instrument: { select: { currency: true } },
+        tags: { include: { tag: { select: { type: true } } } },
+      },
+    });
+    const missingOwn = rows.filter((r) => !r.tags.some((t) => t.tag.type === 'strategy'));
+    const decisionIds = [...new Set(missingOwn.map((r) => r.decisionId).filter((d): d is string => d !== null))];
+    const taggedDecisions = new Set(
+      decisionIds.length
+        ? (
+            await this.prisma.trade.findMany({
+              where: {
+                decisionId: { in: decisionIds },
+                tags: { some: { tag: { type: 'strategy' } } },
+              },
+              select: { decisionId: true },
+              distinct: ['decisionId'],
+            })
+          ).map((r) => r.decisionId)
+        : [],
+    );
+
+    return missingOwn
+      .filter((r) => !(r.decisionId && taggedDecisions.has(r.decisionId)))
+      .map((r) => ({
+        id: r.id,
+        accountId: r.accountId,
+        accountIdentifier: r.account.identifier,
+        contractSymbol: r.contractSymbol,
+        direction: r.direction,
+        closedAtUtc: (r.closedAtUtc ?? r.openedAtUtc).toISOString(),
+        netPnl: decToNum(r.netPnl),
+        grossPnl: decToNum(r.grossPnl),
+        currency: r.instrument.currency,
+      }));
+  }
+
+  async recomputeAllExcursions(): Promise<number> {
+    return this.reconstruction.computeExcursionsForAllClosed();
   }
 
   /**
@@ -170,17 +392,28 @@ export class TradesService {
       if (query.confidence.includes(CONFIDENCE_UNRATED)) or.push({ confidence: null });
       where.OR = or;
     }
+    if (query.missingStrategyTag) {
+      where.status = 'closed';
+      where.tags = { none: { tag: { type: 'strategy' } } };
+    } else if (query.strategyTagIds?.length) {
+      where.tags = { some: { tagId: { in: query.strategyTagIds } } };
+    }
 
     const sortBy = query.sortBy && SORTABLE.has(query.sortBy) ? query.sortBy : 'openedAtUtc';
     const sortDir = query.sortDir === 'asc' ? 'asc' : 'desc';
-    // Confidence is nullable: keep unrated trades at the bottom in both directions
-    // (Postgres would otherwise put NULLs first on a descending sort).
+    // Nullable columns: keep nulls at the bottom in both directions.
     const orderBy: Prisma.TradeOrderByWithRelationInput =
-      sortBy === 'confidence' ? { confidence: { sort: sortDir, nulls: 'last' } } : { [sortBy]: sortDir };
+      sortBy === 'confidence' || sortBy === 'postExitMfePoints'
+        ? { [sortBy]: { sort: sortDir, nulls: 'last' } }
+        : { [sortBy]: sortDir };
 
     const trades = await this.prisma.trade.findMany({
       where,
-      include: { instrument: true, account: { select: { identifier: true } } },
+      include: {
+        instrument: true,
+        account: { select: { identifier: true } },
+        tags: { include: { tag: true } },
+      },
       orderBy,
     });
 
@@ -458,7 +691,23 @@ export class TradesService {
       currency: t.instrument.currency,
       mfePoints: decToNum(t.mfePoints),
       maePoints: decToNum(t.maePoints),
+      postExitMfePoints: decToNum(t.postExitMfePoints),
+      postExitMaePoints: decToNum(t.postExitMaePoints),
+      postExitMfeUsd: decToNum(t.postExitMfeUsd),
+      postExitStoppedOut: t.postExitStoppedOut,
       hasMarketData,
+      tags: (t.tags ?? []).map(({ tag }) => ({
+        id: tag.id,
+        type: tag.type,
+        name: tag.name,
+        color: tag.color,
+        valence: tag.valence,
+        sortOrder: tag.sortOrder,
+      })),
+      tickSize: decToNumReq(t.instrument.tickSize),
+      pointValue: decToNumReq(t.instrument.pointValue),
+      initialStopPrice: decToNum(t.initialStopPrice),
+      initialTargetPrice: decToNum(t.initialTargetPrice),
       decisionId: t.decisionId,
       decisionManual: t.decisionOverrideKey !== null,
       rMultiple: decToNum(t.rMultiple),
@@ -524,6 +773,19 @@ export class TradesService {
       exitType: t.exitType,
       manualStopPrice: decToNum(t.manualStopPrice),
       manualTargetPrice: decToNum(t.manualTargetPrice),
+      manualTargetLegs: Array.isArray(t.manualTargetLegs)
+        ? (t.manualTargetLegs as unknown as ManualTargetLeg[])
+        : null,
+      closingStopPrice: decToNum(t.closingStopPrice),
+      postExitMfePoints: decToNum(t.postExitMfePoints),
+      postExitMaePoints: decToNum(t.postExitMaePoints),
+      postExitMfeUsd: decToNum(t.postExitMfeUsd),
+      postExitMaeUsd: decToNum(t.postExitMaeUsd),
+      postExitMfeAtUtc: t.postExitMfeAtUtc ? t.postExitMfeAtUtc.toISOString() : null,
+      postExitCutoffUtc: t.postExitCutoffUtc ? t.postExitCutoffUtc.toISOString() : null,
+      postExitStopPrice: decToNum(t.postExitStopPrice),
+      postExitStoppedOut: t.postExitStoppedOut,
+      postExitStoppedAtUtc: t.postExitStoppedAtUtc ? t.postExitStoppedAtUtc.toISOString() : null,
       currency: t.instrument.currency,
       pointValue: decToNumReq(t.instrument.pointValue),
       tickSize: decToNumReq(t.instrument.tickSize),

@@ -73,6 +73,12 @@ export function searchParamsToQuery(params: URLSearchParams): TradesQuery {
   const symbolRoot = params.get('symbol') ?? '';
   const contractSymbol = params.get('contract') ?? '';
   const confidence = parseConfidence(params);
+  const strategyRaw = params.get('strategy') ?? '';
+  const missingStrategyTag = strategyRaw === 'missing';
+  const strategyTagIds =
+    !missingStrategyTag && strategyRaw
+      ? strategyRaw.split(',').map((s) => s.trim()).filter(Boolean).sort()
+      : undefined;
   const dateField = params.get('dateField') === 'closed' ? ('closed' as const) : undefined;
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
@@ -84,6 +90,8 @@ export function searchParamsToQuery(params: URLSearchParams): TradesQuery {
     ...(symbolRoot ? { symbolRoot } : {}),
     ...(contractSymbol ? { contractSymbol } : {}),
     ...(confidence ? { confidence } : {}),
+    ...(missingStrategyTag ? { missingStrategyTag: true } : {}),
+    ...(strategyTagIds?.length ? { strategyTagIds } : {}),
     ...(dateField ? { dateField } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
@@ -106,6 +114,8 @@ export function queryToSearchParams(query: TradesQuery): URLSearchParams {
   if (query.symbolRoot) params.set('symbol', query.symbolRoot);
   if (query.contractSymbol) params.set('contract', query.contractSymbol);
   if (query.confidence?.length) params.set('conf', sortConfidence(query.confidence).join(','));
+  if (query.missingStrategyTag) params.set('strategy', 'missing');
+  else if (query.strategyTagIds?.length) params.set('strategy', [...query.strategyTagIds].sort().join(','));
   if (query.dateField === 'closed') params.set('dateField', 'closed');
   if (query.from) params.set('from', query.from);
   if (query.to) params.set('to', query.to);

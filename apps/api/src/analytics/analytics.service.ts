@@ -50,6 +50,8 @@ const TRADE_SELECT = {
   maeUsd: true,
   mfeEfficiency: true,
   bestExitUsd: true,
+  postExitMfeUsd: true,
+  postExitMaeUsd: true,
   excursionCurve: true,
   initialRiskUsd: true,
   riskSource: true,
@@ -101,8 +103,8 @@ export function mergeDecisionRows(rows: TradeRow[]): TradeRow[] {
     const openedAtUtc = new Date(Math.min(...members.map((m) => m.openedAtUtc.getTime())));
     const closes = members.map((m) => m.closedAtUtc).filter((c): c is Date => c !== null);
     const closedAtUtc = closes.length === members.length ? new Date(Math.max(...closes.map((c) => c.getTime()))) : null;
-    const sum = (pick: (m: TradeRow) => Prisma.Decimal | null): Prisma.Decimal | null => {
-      const values = members.map(pick).filter((v): v is Prisma.Decimal => v !== null);
+    const sum = (pick: (m: TradeRow) => Prisma.Decimal | null | undefined): Prisma.Decimal | null => {
+      const values = members.map(pick).filter((v): v is Prisma.Decimal => v != null);
       return values.length === 0 ? null : values.reduce((s, v) => s.add(v), new Prisma.Decimal(0));
     };
     const nets = members.map((m) => m.netPnl);
@@ -136,6 +138,8 @@ export function mergeDecisionRows(rows: TradeRow[]): TradeRow[] {
       maeUsd: sum((m) => m.maeUsd),
       // best-exit USD sums (fleet-sized, like the P/L and excursion figures).
       bestExitUsd: sum((m) => m.bestExitUsd),
+      postExitMfeUsd: sum((m) => m.postExitMfeUsd),
+      postExitMaeUsd: sum((m) => m.postExitMaeUsd),
       mfeEfficiency:
         efficiencies.length > 0
           ? efficiencies.reduce((s, v) => s.add(v), new Prisma.Decimal(0)).div(efficiencies.length)
@@ -223,10 +227,11 @@ export class AnalyticsService {
   async summary(query: AnalyticsQuery): Promise<AnalyticsSummaryDto> {
     const net = query.net !== false;
     const tz = (await this.settings.get()).displayTimezone;
-    const rawRows = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
-    // Decision-merged rows are the honest resampling unit for Monte Carlo regardless of
-    // the display toggle (denominator rule, §3.2) — compute once, reuse if unit=decision.
-    const decisionRows = mergeDecisionRows(rawRows);
+    const fetched = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
+    const dayTypeMap = await this.loadDayTypeMapIfNeeded(fetched, query, tz);
+    // Filter decisions after merging so unioned fleet annotations (tags/playbook/planning/confidence) match cleanly.
+    const decisionRows = this.applyDimensionFilters(mergeDecisionRows(fetched), query, tz, dayTypeMap);
+    const rawRows = this.applyDimensionFilters(fetched, query, tz, dayTypeMap);
     const rows = query.unit === 'decision' ? decisionRows : rawRows;
     // P/L denomination (§4.8): dollars (default), points, or ticks — applied to every money
     // figure so the whole report reads in the chosen unit. maeStop stays per-contract ticks.
@@ -305,8 +310,11 @@ export class AnalyticsService {
    */
   async playbookEdge(query: AnalyticsQuery): Promise<PlaybookEdgeAnalysis> {
     const net = query.net !== false;
-    const rawRows = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
-    const rows = query.unit === 'decision' ? mergeDecisionRows(rawRows) : rawRows;
+    const tz = (await this.settings.get()).displayTimezone;
+    const fetched = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
+    const dayTypeMap = await this.loadDayTypeMapIfNeeded(fetched, query, tz);
+    const base = query.unit === 'decision' ? mergeDecisionRows(fetched) : fetched;
+    const rows = this.applyDimensionFilters(base, query, tz, dayTypeMap);
     const inputs: RuleEdgeInput[] = [];
     for (const r of rows) {
       if (!r.playbookId || !r.playbook) continue;
@@ -351,7 +359,11 @@ export class AnalyticsService {
    * trade is counted in every group + an "untagged" bucket), so group sums need not
    * reconcile to the portfolio total — surfaced in the UI.
    */
-  async breakdown(dimension: BreakdownDimension, query: AnalyticsQuery): Promise<AnalyticsBreakdownDto> {
+  async breakdown(
+    dimension: BreakdownDimension,
+    query: AnalyticsQuery,
+    secondaryDimension?: BreakdownDimension,
+  ): Promise<AnalyticsBreakdownDto> {
     const net = query.net !== false;
     const tz = (await this.settings.get()).displayTimezone;
     let rows = await this.prisma.trade.findMany({ where: this.buildWhere(query), select: TRADE_SELECT });
@@ -359,34 +371,181 @@ export class AnalyticsService {
     // single account), so it always partitions raw trade rows regardless of the unit.
     if (query.unit === 'decision' && dimension !== 'account') rows = mergeDecisionRows(rows);
 
-    // Day-type / econ-day dimensions join each trade to its ET-day classification;
-    // preload the map once for the days the filtered trades touch (empty for other dims).
+    const effectiveSecondary =
+      secondaryDimension && secondaryDimension !== dimension ? secondaryDimension : undefined;
+
+    // Preload day-type map when filtering OR grouping by dayType/econDay.
+    const needDayType =
+      dimension === 'dayType' ||
+      dimension === 'econDay' ||
+      effectiveSecondary === 'dayType' ||
+      effectiveSecondary === 'econDay' ||
+      Boolean(query.dayTypes?.length) ||
+      Boolean(query.econDays?.length);
     let dayTypeMap: Map<string, DayTypeDto> | undefined;
-    if (dimension === 'dayType' || dimension === 'econDay') {
+    if (needDayType) {
       const days = new Set(rows.map((r) => localPartsInTz((r.closedAtUtc ?? r.openedAtUtc).getTime(), tz).ymd));
       dayTypeMap = await this.dayType.mapForDates([...days]);
     }
 
+    rows = this.applyDimensionFilters(rows, query, tz, dayTypeMap);
+
     const denom = query.denom ?? 'currency';
-    const groups = new Map<string, AnalyticsTradeInput[]>();
+    const groups = new Map<string, TradeRow[]>();
     const labels = new Map<string, string>();
     for (const row of rows) {
-      const input = this.toInput(row, net, denom);
       for (const { key, label } of this.dimensionKeys(row, dimension, tz, dayTypeMap)) {
         const bucket = groups.get(key);
-        if (bucket) bucket.push(input);
-        else groups.set(key, [input]);
+        if (bucket) bucket.push(row);
+        else groups.set(key, [row]);
         labels.set(key, label);
       }
     }
 
-    const groupStats: GroupStat[] = [...groups.entries()].map(([key, inputs]) => ({
-      key,
-      label: labels.get(key) ?? key,
-      stats: summarize(inputs),
-    }));
+    const groupStats: GroupStat[] = [...groups.entries()].map(([key, bucketRows]) => {
+      const stats = summarize(bucketRows.map((r) => this.toInput(r, net, denom)));
+      if (!effectiveSecondary) {
+        return { key, label: labels.get(key) ?? key, stats };
+      }
+      const subGroups = new Map<string, AnalyticsTradeInput[]>();
+      const subLabels = new Map<string, string>();
+      for (const r of bucketRows) {
+        const input = this.toInput(r, net, denom);
+        for (const sub of this.dimensionKeys(r, effectiveSecondary, tz, dayTypeMap)) {
+          const sb = subGroups.get(sub.key);
+          if (sb) sb.push(input);
+          else subGroups.set(sub.key, [input]);
+          subLabels.set(sub.key, sub.label);
+        }
+      }
+      const subgroups: GroupStat[] = [...subGroups.entries()].map(([sk, sInputs]) => ({
+        key: sk,
+        label: subLabels.get(sk) ?? sk,
+        stats: summarize(sInputs),
+      }));
+      return { key, label: labels.get(key) ?? key, stats, subgroups };
+    });
 
-    return { dimension, groups: groupStats, currency: rows[0]?.instrument.currency ?? null };
+    return {
+      dimension,
+      secondaryDimension: effectiveSecondary ?? null,
+      groups: groupStats,
+      currency: rows[0]?.instrument.currency ?? null,
+    };
+  }
+
+  private async loadDayTypeMapIfNeeded(
+    rows: readonly TradeRow[],
+    query: AnalyticsQuery,
+    tz: string,
+  ): Promise<Map<string, DayTypeDto> | undefined> {
+    if (!query.dayTypes?.length && !query.econDays?.length) return undefined;
+    const days = new Set(rows.map((r) => localPartsInTz((r.closedAtUtc ?? r.openedAtUtc).getTime(), tz).ymd));
+    return this.dayType.mapForDates([...days]);
+  }
+
+  /**
+   * Apply combinable page-wide dimension filters to `rows`. Executed after decision
+   * merging so copy-fleet read-through annotations (tags, playbook, planning, confidence)
+   * match consistently across both `trade` and `decision` units.
+   */
+  private applyDimensionFilters(
+    rows: TradeRow[],
+    query: AnalyticsQuery,
+    tz: string,
+    dayTypeMap?: Map<string, DayTypeDto>,
+  ): TradeRow[] {
+    const hasFilters =
+      query.playbookIds?.length ||
+      query.strategyTagIds?.length ||
+      query.emotionTagIds?.length ||
+      query.directions?.length ||
+      query.sessions?.length ||
+      query.hours?.length ||
+      query.daysOfWeek?.length ||
+      query.plannings?.length ||
+      query.confidences?.length ||
+      query.exitTypes?.length ||
+      query.dayTypes?.length ||
+      query.econDays?.length ||
+      query.durationBuckets?.length;
+    if (!hasFilters) return rows;
+
+    const pbSet = query.playbookIds?.length ? new Set(query.playbookIds) : null;
+    const stratSet = query.strategyTagIds?.length ? new Set(query.strategyTagIds) : null;
+    const emoSet = query.emotionTagIds?.length ? new Set(query.emotionTagIds) : null;
+    const dirSet = query.directions?.length ? new Set(query.directions) : null;
+    const sessSet = query.sessions?.length ? new Set(query.sessions) : null;
+    const hourSet = query.hours?.length ? new Set(query.hours) : null;
+    const dowSet = query.daysOfWeek?.length ? new Set(query.daysOfWeek) : null;
+    const planSet = query.plannings?.length ? new Set<string>(query.plannings) : null;
+    const confSet = query.confidences?.length ? new Set<string>(query.confidences.map(String)) : null;
+    const exitSet = query.exitTypes?.length ? new Set<string>(query.exitTypes) : null;
+    const dtSet = query.dayTypes?.length ? new Set(query.dayTypes) : null;
+    const econSet = query.econDays?.length ? new Set(query.econDays) : null;
+    const durSet = query.durationBuckets?.length ? new Set(query.durationBuckets) : null;
+
+    return rows.filter((row) => {
+      if (dirSet && !dirSet.has(row.direction)) return false;
+
+      if (pbSet) {
+        const key = row.playbookId ?? UNTAGGED_KEY;
+        if (!pbSet.has(key) && !(row.playbookId && pbSet.has(`pb:${row.playbookId}`))) return false;
+      }
+
+      if (stratSet) {
+        const stratTags = row.tags.filter((t) => t.tag.type === 'strategy');
+        const match =
+          stratTags.length === 0
+            ? stratSet.has(UNTAGGED_KEY)
+            : stratTags.some((t) => stratSet.has(t.tag.id) || stratSet.has(`tag:${t.tag.id}`));
+        if (!match) return false;
+      }
+
+      if (emoSet) {
+        const emoTags = row.tags.filter((t) => t.tag.type === 'emotion');
+        const match =
+          emoTags.length === 0
+            ? emoSet.has(UNTAGGED_KEY)
+            : emoTags.some((t) => emoSet.has(t.tag.id) || emoSet.has(`tag:${t.tag.id}`));
+        if (!match) return false;
+      }
+
+      if (planSet) {
+        const key = row.planning ?? UNTAGGED_KEY;
+        if (!planSet.has(key)) return false;
+      }
+
+      if (confSet) {
+        const key = row.confidence !== null ? String(row.confidence) : 'unrated';
+        if (!confSet.has(key) && !(row.confidence === null && confSet.has(UNTAGGED_KEY))) return false;
+      }
+
+      if (exitSet) {
+        const key = row.exitType ?? UNTAGGED_KEY;
+        if (!exitSet.has(key)) return false;
+      }
+
+      if (durSet && !durSet.has(durationBucketKey(row.durationSec))) return false;
+
+      if (sessSet || hourSet || dowSet || dtSet || econSet) {
+        const p = localPartsInTz((row.closedAtUtc ?? row.openedAtUtc).getTime(), tz);
+        if (sessSet && !sessSet.has(sessionKey(p.hour, p.minute) as 'premarket' | 'rth' | 'overnight')) return false;
+        if (hourSet && !hourSet.has(p.hour)) return false;
+        if (dowSet && !dowSet.has(p.weekday)) return false;
+        if (dtSet) {
+          const struct = dayTypeMap?.get(p.ymd)?.structure ?? UNTAGGED_KEY;
+          if (!dtSet.has(struct)) return false;
+        }
+        if (econSet) {
+          const dt = dayTypeMap?.get(p.ymd);
+          const ek = dt ? (dt.econHigh > 0 ? 'econHigh' : 'quiet') : UNTAGGED_KEY;
+          if (!econSet.has(ek)) return false;
+        }
+      }
+
+      return true;
+    });
   }
 
   /** Closed trades only, half-open [from, to) on close time; empty accounts ⇒ all. */
@@ -395,6 +554,7 @@ export class AnalyticsService {
     if (query.accountIds?.length) where.accountId = { in: query.accountIds };
     if (query.symbolRoot) where.instrument = { symbolRoot: query.symbolRoot };
     if (query.contractSymbol) where.contractSymbol = query.contractSymbol;
+    if (query.directions?.length) where.direction = { in: query.directions };
     if (query.from || query.to) {
       where.closedAtUtc = {
         ...(query.from ? { gte: new Date(query.from) } : {}),
@@ -434,6 +594,8 @@ export class AnalyticsService {
       maeUsd: div(decToNum(row.maeUsd)),
       mfeEfficiency: decToNum(row.mfeEfficiency),
       bestExitUsd: div(decToNum(row.bestExitUsd)),
+      postExitMfeUsd: div(decToNum(row.postExitMfeUsd)),
+      postExitMaeUsd: div(decToNum(row.postExitMaeUsd)),
       initialRiskUsd: div(decToNum(row.initialRiskUsd)),
       riskSource: row.riskSource,
     };

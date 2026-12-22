@@ -43,14 +43,28 @@ export function OnboardingWizard(): JSX.Element | null {
 
   // Step 3 — Trade activity
   const [taPreset, setTaPreset] = useState<TradeActivityPreset>('manual');
+  const [dtcHost, setDtcHost] = useState(settings.providers['sierrachart-dtc'].dtcHost);
   const [dtcPort, setDtcPort] = useState(String(settings.providers['sierrachart-dtc'].dtcPort));
   const [dtcBackfill, setDtcBackfill] = useState(String(settings.providers['sierrachart-dtc'].backfillDays));
+  const [dtcUsername, setDtcUsername] = useState(settings.providers['sierrachart-dtc'].username);
+  const [dtcPassword, setDtcPassword] = useState('');
+  const [dtcTls, setDtcTls] = useState(settings.providers['sierrachart-dtc'].tls);
+  const [showDtcAdv, setShowDtcAdv] = useState(false);
   const [csvTz, setCsvTz] = useState(settings.providers['csv-watcher'].sourceTz);
   const [ingestKey, setIngestKey] = useState<string | null>(null);
 
   // Step 4 — AI assistant
   const [aiChoice, setAiChoice] = useState<AiChoice>('openrouter');
   const [aiKey, setAiKey] = useState('');
+
+  // Step 5 — Journaling & discipline defaults
+  const [requireStrategyTag, setRequireStrategyTag] = useState(settings.cockpit.requireStrategyTag);
+  const [dailyMaxLoss, setDailyMaxLoss] = useState(
+    settings.cockpit.defaultDailyMaxLossUsd !== null ? String(settings.cockpit.defaultDailyMaxLossUsd) : '',
+  );
+  const [postExitCutoff, setPostExitCutoff] = useState<'rth_close' | 'globex_close'>(
+    settings.marketData.postExitCutoffRth.mode === 'globex_close' ? 'globex_close' : 'rth_close',
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -68,10 +82,22 @@ export function OnboardingWizard(): JSX.Element | null {
     if (p['sierrachart-dtc'].enabled) setTaPreset('sierrachart-dtc');
     else if (p['csv-watcher'].enabled) setTaPreset('csv-watcher');
 
+    setDtcHost(p['sierrachart-dtc'].dtcHost);
     setDtcPort(String(p['sierrachart-dtc'].dtcPort));
     setDtcBackfill(String(p['sierrachart-dtc'].backfillDays));
+    setDtcUsername(p['sierrachart-dtc'].username);
+    setDtcPassword('');
+    setDtcTls(p['sierrachart-dtc'].tls);
+    setShowDtcAdv(false);
     setCsvTz(p['csv-watcher'].sourceTz);
     setAiChoice(settings.aiConfigured ? settings.ai.provider : 'openrouter');
+    setRequireStrategyTag(settings.cockpit.requireStrategyTag);
+    setDailyMaxLoss(
+      settings.cockpit.defaultDailyMaxLossUsd !== null ? String(settings.cockpit.defaultDailyMaxLossUsd) : '',
+    );
+    setPostExitCutoff(
+      settings.marketData.postExitCutoffRth.mode === 'globex_close' ? 'globex_close' : 'rth_close',
+    );
   }, [visible]);
 
   useEffect(() => {
@@ -116,14 +142,33 @@ export function OnboardingWizard(): JSX.Element | null {
           yahoo: { enabled: mdPreset === 'databento+yahoo' || mdPreset === 'yahoo' },
           'sierrachart-dtc': {
             enabled: taPreset === 'sierrachart-dtc',
+            dtcHost: dtcHost.trim(),
             dtcPort: Math.min(65535, Math.max(1, Number.parseInt(dtcPort, 10) || 11099)),
             backfillDays: Math.min(365, Math.max(0, Number.parseInt(dtcBackfill, 10) || 7)),
+            username: dtcUsername.trim(),
+            tls: dtcTls,
           },
           'csv-watcher': {
             enabled: taPreset === 'csv-watcher',
             sourceTz: csvTz.trim() || 'UTC',
           },
           ...(needsDatabento && databentoKey.trim() ? { databentoApiKey: databentoKey.trim() } : {}),
+          ...(taPreset === 'sierrachart-dtc' && dtcPassword.trim()
+            ? { sierrachartDtcPassword: dtcPassword.trim() }
+            : {}),
+        },
+        cockpit: {
+          ...settings.cockpit,
+          requireStrategyTag,
+          defaultDailyMaxLossUsd:
+            dailyMaxLoss.trim() === ''
+              ? null
+              : Math.max(0, Number.parseFloat(dailyMaxLoss) || 0),
+        },
+        marketData: {
+          ...settings.marketData,
+          postExitCutoffRth: { mode: postExitCutoff },
+          postExitCutoffGlobex: { mode: postExitCutoff },
         },
       };
 
@@ -151,6 +196,7 @@ export function OnboardingWizard(): JSX.Element | null {
     t('onboarding.step.marketData'),
     t('onboarding.step.tradeActivity'),
     t('onboarding.step.ai'),
+    t('onboarding.step.workflow'),
   ];
 
   const copyIngestKey = async (): Promise<void> => {
@@ -294,7 +340,12 @@ export function OnboardingWizard(): JSX.Element | null {
 
               {needsDatabento && (
                 <div className="field">
-                  <label htmlFor="ob-db-key">{t('settings.providers.databento.apiKey')}</label>
+                  <label htmlFor="ob-db-key">
+                    {t('settings.providers.databento.apiKey')}{' '}
+                    {settings.providers.databentoApiKey.configured && (
+                      <span className="badge">{t('settings.secret.configured')}</span>
+                    )}
+                  </label>
                   <input
                     id="ob-db-key"
                     type="password"
@@ -309,6 +360,20 @@ export function OnboardingWizard(): JSX.Element | null {
                     }
                   />
                   <p className="subtle">{t('settings.providers.databento.apiKeyHint')}</p>
+                </div>
+              )}
+
+              {mdPreset === 'custom' && ingestKey && (
+                <div className="field">
+                  <label>{t('settings.providers.externalKeyTitle')}</label>
+                  <div className="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                    <code style={{ flex: 1, wordBreak: 'break-all', fontSize: '0.8rem' }}>
+                      INGEST_API_KEY=&quot;{ingestKey}&quot;
+                    </code>
+                    <button type="button" className="btn btn-sm" onClick={() => void copyIngestKey()}>
+                      {t('settings.providers.copyKey')}
+                    </button>
+                  </div>
                 </div>
               )}
             </>
@@ -332,28 +397,85 @@ export function OnboardingWizard(): JSX.Element | null {
               </div>
 
               {taPreset === 'sierrachart-dtc' && (
-                <div className={styles.inlineGrid}>
-                  <div className="field">
-                    <label htmlFor="ob-dtc-port">{t('settings.providers.dtc.port')}</label>
-                    <input
-                      id="ob-dtc-port"
-                      type="number"
-                      className="input"
-                      value={dtcPort}
-                      onChange={(e) => setDtcPort(e.target.value)}
-                    />
+                <>
+                  <div className={styles.inlineGrid}>
+                    <div className="field">
+                      <label htmlFor="ob-dtc-port">{t('settings.providers.dtc.port')}</label>
+                      <input
+                        id="ob-dtc-port"
+                        type="number"
+                        className="input"
+                        value={dtcPort}
+                        onChange={(e) => setDtcPort(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="ob-dtc-backfill">{t('settings.providers.dtc.backfillDays')}</label>
+                      <input
+                        id="ob-dtc-backfill"
+                        type="number"
+                        className="input"
+                        value={dtcBackfill}
+                        onChange={(e) => setDtcBackfill(e.target.value)}
+                      />
+                    </div>
                   </div>
-                  <div className="field">
-                    <label htmlFor="ob-dtc-backfill">{t('settings.providers.dtc.backfillDays')}</label>
-                    <input
-                      id="ob-dtc-backfill"
-                      type="number"
-                      className="input"
-                      value={dtcBackfill}
-                      onChange={(e) => setDtcBackfill(e.target.value)}
-                    />
-                  </div>
-                </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ alignSelf: 'flex-start' }}
+                    onClick={() => setShowDtcAdv((v) => !v)}
+                  >
+                    {showDtcAdv ? t('onboarding.dtc.hideAdvanced') : t('onboarding.dtc.showAdvanced')}
+                  </button>
+                  {showDtcAdv && (
+                    <div className={styles.inlineGrid}>
+                      <div className="field">
+                        <label htmlFor="ob-dtc-host">{t('settings.providers.dtc.host')}</label>
+                        <input
+                          id="ob-dtc-host"
+                          className="input"
+                          value={dtcHost}
+                          onChange={(e) => setDtcHost(e.target.value)}
+                          placeholder="127.0.0.1"
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="ob-dtc-user">{t('settings.providers.dtc.username')}</label>
+                        <input
+                          id="ob-dtc-user"
+                          className="input"
+                          value={dtcUsername}
+                          onChange={(e) => setDtcUsername(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="ob-dtc-pass">{t('settings.providers.dtc.password')}</label>
+                        <input
+                          id="ob-dtc-pass"
+                          type="password"
+                          autoComplete="off"
+                          className="input"
+                          value={dtcPassword}
+                          onChange={(e) => setDtcPassword(e.target.value)}
+                          placeholder={
+                            settings.providers.sierrachartDtcPassword.configured
+                              ? t('settings.secret.replacePlaceholder')
+                              : ''
+                          }
+                        />
+                      </div>
+                      <label className="row" style={{ gap: '8px', alignItems: 'center', marginTop: '20px' }}>
+                        <input
+                          type="checkbox"
+                          checked={dtcTls}
+                          onChange={(e) => setDtcTls(e.target.checked)}
+                        />
+                        <span>{t('settings.providers.dtc.tls')}</span>
+                      </label>
+                    </div>
+                  )}
+                </>
               )}
 
               {taPreset === 'csv-watcher' && (
@@ -411,7 +533,12 @@ export function OnboardingWizard(): JSX.Element | null {
                       ? t('settings.ai.openrouterKey')
                       : aiChoice === 'openai'
                         ? t('settings.ai.openaiKey')
-                        : t('settings.ai.anthropicKey')}
+                        : t('settings.ai.anthropicKey')}{' '}
+                    {((aiChoice === 'openrouter' && settings.ai.openRouterApiKey.configured) ||
+                      (aiChoice === 'openai' && settings.ai.openAiApiKey.configured) ||
+                      (aiChoice === 'anthropic' && settings.ai.anthropicApiKey.configured)) && (
+                      <span className="badge">{t('settings.secret.configured')}</span>
+                    )}
                   </label>
                   <input
                     id="ob-ai-key"
@@ -431,6 +558,53 @@ export function OnboardingWizard(): JSX.Element | null {
                   <p className="subtle">{t('onboarding.ai.keyOptionalHint')}</p>
                 </div>
               )}
+            </>
+          )}
+
+          {step === 4 && (
+            <>
+              <p className="subtle">{t('onboarding.workflow.subtitle')}</p>
+              <label className="row" style={{ gap: '10px', alignItems: 'flex-start' }}>
+                <input
+                  type="checkbox"
+                  checked={requireStrategyTag}
+                  onChange={(e) => setRequireStrategyTag(e.target.checked)}
+                  style={{ marginTop: '3px' }}
+                />
+                <span>
+                  <strong>{t('settings.mandatorySetup.label')}</strong>
+                  <div className="subtle">{t('settings.mandatorySetup.hint')}</div>
+                </span>
+              </label>
+
+              <div className={styles.inlineGrid}>
+                <div className="field">
+                  <label htmlFor="ob-daily-stop">{t('onboarding.workflow.dailyMaxLoss')}</label>
+                  <input
+                    id="ob-daily-stop"
+                    type="number"
+                    min="0"
+                    step="50"
+                    className="input"
+                    value={dailyMaxLoss}
+                    onChange={(e) => setDailyMaxLoss(e.target.value)}
+                    placeholder={t('onboarding.workflow.dailyMaxLossPlaceholder')}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ob-post-cutoff">{t('onboarding.workflow.postExitCutoff')}</label>
+                  <select
+                    id="ob-post-cutoff"
+                    className="input"
+                    value={postExitCutoff}
+                    onChange={(e) => setPostExitCutoff(e.target.value as 'rth_close' | 'globex_close')}
+                  >
+                    <option value="rth_close">{t('settings.postExit.mode.rth_close')}</option>
+                    <option value="globex_close">{t('settings.postExit.mode.globex_close')}</option>
+                  </select>
+                </div>
+              </div>
+              <p className="subtle">{t('onboarding.workflow.revisitHint')}</p>
             </>
           )}
         </div>

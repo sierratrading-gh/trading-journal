@@ -164,3 +164,23 @@ export interface ExcursionResult {
   /** Number of bars marked — 0 means market data was unavailable for the window. */
   barsConsidered: number;
 }
+
+/**
+ * Post-exit excursion measured from the final closing exit price, scaled by the
+ * contracts held at final exit (`lastExitQty`), stopping early if price hits the
+ * effective protective stop before the session cutoff.
+ */
+export interface PostExitExcursionResult {
+  postExitMfePoints: number | null;
+  postExitMaePoints: number | null;
+  postExitMfeUsd: number | null;
+  postExitMaeUsd: number | null;
+  /** UTC epoch ms of the bar that achieved `postExitMfePoints` (> 0); null if 0 or no bars. */
+  postExitMfeAtUtcMs: number | null;
+  /** True if price reached `stopPrice` before the session cutoff. */
+  postExitStoppedOut: boolean | null;
+  /** UTC epoch ms when `stopPrice` was hit; null if not stopped out. */
+  postExitStoppedAtUtcMs: number | null;
+  /** Number of post-exit bars scanned before stop-out or cutoff. */
+  barsConsidered: number;
+}

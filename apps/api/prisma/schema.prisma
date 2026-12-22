@@ -398,6 +398,18 @@ model Trade {
   // only horizons the hold reached are stored; null/absent when no market data. Anchored
   // like the other excursion fields (recomputed, never on the reconstruction write path).
   excursionCurve    Json?
+  // Post-exit continuation excursion: measured from the final closing exit price scaled
+  // by the contracts held at final exit (`lastExitQty`), halting if price hits
+  // `postExitStopPrice` before `postExitCutoffUtc`. Anchored like other excursion fields.
+  postExitMfePoints    Decimal?       @db.Decimal(18, 8)
+  postExitMaePoints    Decimal?       @db.Decimal(18, 8)
+  postExitMfeUsd       Decimal?       @db.Decimal(18, 2)
+  postExitMaeUsd       Decimal?       @db.Decimal(18, 2)
+  postExitMfeAtUtc     DateTime?      @db.Timestamptz(3)
+  postExitCutoffUtc    DateTime?      @db.Timestamptz(3)
+  postExitStopPrice    Decimal?       @db.Decimal(18, 8)
+  postExitStoppedOut   Boolean?
+  postExitStoppedAtUtc DateTime?      @db.Timestamptz(3)
   // --- R-multiple layer -------------------------------------------
   // Written by the risk-attribution pass after reconstruction. All nullable: trading
   // without a resting stop is a normal style here (mental stops) — absence means "no
@@ -405,6 +417,8 @@ model Trade {
   // Effective initial protective stop/target (manual override beats auto-detection).
   initialStopPrice   Decimal?      @db.Decimal(18, 8)
   initialTargetPrice Decimal?      @db.Decimal(18, 8)
+  // Last active protective stop order price at trade close (captures trailed stops).
+  closingStopPrice   Decimal?      @db.Decimal(18, 8)
   // |avgEntry − initialStopPrice| in points, and its dollar value at peak size
   // (riskPoints × qtyTotal × pointValue) — the planned risk denominator for R.
   initialRiskPoints  Decimal?      @db.Decimal(18, 8)
@@ -421,6 +435,8 @@ model Trade {
   // reviewedAt: reconstruction never writes these, so they survive routine recompute.
   manualStopPrice    Decimal?      @db.Decimal(18, 8)
   manualTargetPrice  Decimal?      @db.Decimal(18, 8)
+  // Optional scaled take-profit legs persisted from Bulk Edit / manual bracket entry.
+  manualTargetLegs   Json?
   // Cockpit review state — set when the user marks this trade reviewed in the live
   // session (Cockpit). Null ⇒ not yet reviewed. Like notes/tags it is anchored on the
   // trade's stable `key`, so it survives routine recompute (reconstruction never writes it).

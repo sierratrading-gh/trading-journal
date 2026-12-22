@@ -1,4 +1,10 @@
-import type { Bar, ExcursionResult, PositionSegment, ReconstructedTrade } from '@trading-journal/shared';
+import type {
+  Bar,
+  ExcursionResult,
+  PositionSegment,
+  PostExitExcursionResult,
+  ReconstructedTrade,
+} from '@trading-journal/shared';
 import { PRECISION, clamp, round } from './money';
 
 /**
@@ -230,4 +236,137 @@ export function computeExcursionCurve(
     h += 1;
   }
   return out;
+}
+
+export interface PostExitExcursionInput {
+  direction: 'long' | 'short';
+  /** Trade close timestamp in UTC epoch ms. */
+  closedAtMs: number;
+  /** Session cutoff timestamp in UTC epoch ms (inclusive). */
+  cutoffUtcMs: number;
+  /** Volume-weighted price of the final flattening exit fill(s). */
+  lastExitPrice: number;
+  /** Contracts still held right before the final flattening exit (> 0). */
+  lastExitQty: number;
+  /**
+   * Effective protective stop boundary (closing/trailed stop, manual/initial stop, or
+   * implied reference stop). If price hits this level after exit, scanning halts immediately.
+   * Null ⇒ scan unstopped through cutoffUtcMs.
+   */
+  stopPrice: number | null;
+  /** True when the trade itself already exited via a stop-out. */
+  exitedViaStop?: boolean;
+}
+
+/**
+ * Post-exit favorable / adverse excursion measured from `lastExitPrice`, scaled by
+ * `lastExitQty` (point-contracts), halting immediately if price would have hit
+ * `stopPrice` before `cutoffUtcMs`.
+ */
+export function computePostExitExcursion(
+  input: PostExitExcursionInput,
+  bars: readonly Bar[],
+  pointValue: number,
+): PostExitExcursionResult {
+  const empty: PostExitExcursionResult = {
+    postExitMfePoints: null,
+    postExitMaePoints: null,
+    postExitMfeUsd: null,
+    postExitMaeUsd: null,
+    postExitMfeAtUtcMs: null,
+    postExitStoppedOut: null,
+    postExitStoppedAtUtcMs: null,
+    barsConsidered: 0,
+  };
+
+  const { direction, closedAtMs, cutoffUtcMs, lastExitPrice, lastExitQty, stopPrice, exitedViaStop } = input;
+  if (
+    !Number.isFinite(closedAtMs) ||
+    !Number.isFinite(cutoffUtcMs) ||
+    !Number.isFinite(lastExitPrice) ||
+    !Number.isFinite(lastExitQty) ||
+    lastExitQty <= 0 ||
+    cutoffUtcMs <= closedAtMs
+  ) {
+    return empty;
+  }
+
+  // If the trade already stopped out (or exited at/beyond its stop), there is no surviving runner.
+  const alreadyAtStop =
+    exitedViaStop === true ||
+    (stopPrice !== null &&
+      ((direction === 'long' && stopPrice >= lastExitPrice) ||
+        (direction === 'short' && stopPrice <= lastExitPrice)));
+  if (alreadyAtStop) {
+    return {
+      postExitMfePoints: 0,
+      postExitMaePoints: 0,
+      postExitMfeUsd: 0,
+      postExitMaeUsd: 0,
+      postExitMfeAtUtcMs: null,
+      postExitStoppedOut: true,
+      postExitStoppedAtUtcMs: closedAtMs,
+      barsConsidered: 0,
+    };
+  }
+
+  if (bars.length === 0) return empty;
+
+  const sorted = [...bars].sort((a, b) => a.timeUtcMs - b.timeUtcMs);
+  const isLong = direction === 'long';
+
+  let maxFav = 0;
+  let maxAdv = 0;
+  let mfeAtMs: number | null = null;
+  let stoppedOut = false;
+  let stoppedAtMs: number | null = null;
+  let barsConsidered = 0;
+
+  for (const bar of sorted) {
+    const t = bar.timeUtcMs;
+    if (t <= closedAtMs) continue;
+    if (t > cutoffUtcMs) break;
+
+    barsConsidered += 1;
+
+    // Conservative intra-bar stop-out check first: if this bar touches the stop,
+    // the simulated runner is stopped out and we do not credit this bar's high/low.
+    if (stopPrice !== null) {
+      const hitStop = isLong ? bar.low <= stopPrice : bar.high >= stopPrice;
+      if (hitStop) {
+        stoppedOut = true;
+        stoppedAtMs = t;
+        break;
+      }
+    }
+
+    const favPerContract = isLong ? bar.high - lastExitPrice : lastExitPrice - bar.low;
+    const advPerContract = isLong ? lastExitPrice - bar.low : bar.high - lastExitPrice;
+    const fav = favPerContract * lastExitQty;
+    const adv = advPerContract * lastExitQty;
+
+    if (fav > maxFav) {
+      maxFav = fav;
+      mfeAtMs = t;
+    }
+    if (adv > maxAdv) {
+      maxAdv = adv;
+    }
+  }
+
+  if (barsConsidered === 0) return empty;
+
+  const mfePts = round(maxFav, PRECISION.points);
+  const maePts = round(maxAdv, PRECISION.points);
+
+  return {
+    postExitMfePoints: mfePts,
+    postExitMaePoints: maePts,
+    postExitMfeUsd: round(mfePts * pointValue, PRECISION.currency),
+    postExitMaeUsd: round(maePts * pointValue, PRECISION.currency),
+    postExitMfeAtUtcMs: maxFav > 0 ? mfeAtMs : null,
+    postExitStoppedOut: stoppedOut,
+    postExitStoppedAtUtcMs: stoppedAtMs,
+    barsConsidered,
+  };
 }

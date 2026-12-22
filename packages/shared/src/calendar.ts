@@ -73,6 +73,8 @@ export interface CalendarDayTradeInput {
    */
   mfeUsd?: number | null;
   maeUsd?: number | null;
+  /** Post-exit continuation MFE in account currency; null/omitted when unavailable. */
+  postExitMfeUsd?: number | null;
   /**
    * The trade's R-multiple (realized P/L over its attributed initial risk); null/omitted
    * when no risk could be attributed — such trades are left out of the day's R total
@@ -123,6 +125,9 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
   let mfeSum = 0;
   let mfeCount = 0;
   let excursionTrades = 0;
+  let maxPostExitMfeUsd: number | null = null;
+  let postExitMfeSum = 0;
+  let postExitTrades = 0;
   // The day's R total, SIZE-WEIGHTED: each trade contributes `rMultiple × qty`, not its
   // bare R. Per-trade R divides by size so trades of different size compare fairly — but
   // summing those for a day total throws away the very thing that made the day what it
@@ -171,6 +176,13 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
         mfeCount += 1;
       }
       if (mae !== null) maxMaeUsd = maxMaeUsd === null ? mae : Math.max(maxMaeUsd, mae);
+    }
+
+    const postMfe = t.postExitMfeUsd ?? null;
+    if (postMfe !== null) {
+      postExitTrades += 1;
+      postExitMfeSum += postMfe;
+      maxPostExitMfeUsd = maxPostExitMfeUsd === null ? postMfe : Math.max(maxPostExitMfeUsd, postMfe);
     }
 
     const r = t.rMultiple ?? null;
@@ -222,6 +234,9 @@ export function computeCalendarDay(trades: CalendarDayTradeInput[]): CalendarDay
       avgMfeUsd: mfeCount > 0 ? round2(mfeSum / mfeCount) : null,
       maxMaeUsd: maxMaeUsd === null ? null : round2(maxMaeUsd),
       excursionTrades,
+      maxPostExitMfeUsd: maxPostExitMfeUsd === null ? null : round2(maxPostExitMfeUsd),
+      avgPostExitMfeUsd: postExitTrades > 0 ? round2(postExitMfeSum / postExitTrades) : null,
+      postExitTrades,
       totalVolume,
       totalCommission: round2(totalCommission),
       totalFees: round2(totalFees),

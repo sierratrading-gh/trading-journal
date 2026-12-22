@@ -99,6 +99,12 @@ export interface CockpitSettings {
    * 10s after its fill. On by default; the rating itself stays optional.
    */
   confidenceReminderEnabled: boolean;
+  /**
+   * Opt-in mandatory setup enforcement: when enabled, closing a live trade without a
+   * Strategy tag triggers a persistent sticky banner with a 1-click Strategy tag picker
+   * and repeating chime until tagged, and untagged closed trades are flagged on /trades.
+   */
+  requireStrategyTag: boolean;
   tilt: CockpitTiltSettings;
 }
 
@@ -115,6 +121,7 @@ export const DEFAULT_COCKPIT_SETTINGS: CockpitSettings = {
   enforcementEnabled: false,
   aiCheckinsEnabled: false,
   confidenceReminderEnabled: true,
+  requireStrategyTag: false,
   tilt: {
     revengeEnabled: true,
     revengeWindowSec: 120,
@@ -200,6 +207,7 @@ export function mergeCockpitSettings(base: CockpitSettings, override: unknown): 
     enforcementEnabled: boolOr(o.enforcementEnabled, base.enforcementEnabled),
     aiCheckinsEnabled: boolOr(o.aiCheckinsEnabled, base.aiCheckinsEnabled),
     confidenceReminderEnabled: boolOr(o.confidenceReminderEnabled, base.confidenceReminderEnabled),
+    requireStrategyTag: boolOr(o.requireStrategyTag, base.requireStrategyTag),
     tilt: mergeTilt(base.tilt, isObj(o.tilt) ? o.tilt : undefined),
   };
 }

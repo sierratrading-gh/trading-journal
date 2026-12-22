@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { cx } from '../utils/cx';
 import { useTour } from '../tour/TourContext';
 import { useToast } from '../state/ToastContext';
+import { useSettings } from '../state/SettingsContext';
 import styles from './TourMenu.module.css';
 
-type MenuItemId = 'replayPage' | 'replayWelcome' | 'resetAll' | 'toggleTips';
+type MenuItemId = 'setupWizard' | 'replayPage' | 'replayWelcome' | 'resetAll' | 'toggleTips';
 
 /**
  * Compact `?` header menu for replaying or managing the first-time product tours.
@@ -14,10 +15,12 @@ type MenuItemId = 'replayPage' | 'replayWelcome' | 'resetAll' | 'toggleTips';
 export function TourMenu(): JSX.Element {
   const { t } = useTranslation();
   const { push } = useToast();
+  const { openOnboarding } = useSettings();
   const { currentPageTrack, tipsEnabled, replayCurrentPage, replayTrack, resetAllTours, setTipsEnabled } =
     useTour();
 
   const items: MenuItemId[] = [
+    'setupWizard',
     ...(currentPageTrack ? (['replayPage'] as const) : []),
     'replayWelcome',
     'resetAll',
@@ -25,6 +28,7 @@ export function TourMenu(): JSX.Element {
   ];
 
   const labels: Record<MenuItemId, string> = {
+    setupWizard: t('tour.menu.setupWizard'),
     replayPage: t('tour.menu.replayPage'),
     replayWelcome: t('tour.menu.replayWelcome'),
     resetAll: t('tour.menu.resetAll'),
@@ -33,6 +37,9 @@ export function TourMenu(): JSX.Element {
 
   const runAction = (item: MenuItemId) => {
     switch (item) {
+      case 'setupWizard':
+        openOnboarding();
+        break;
       case 'replayPage':
         replayCurrentPage();
         break;

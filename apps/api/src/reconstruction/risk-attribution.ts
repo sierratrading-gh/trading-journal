@@ -91,6 +91,8 @@ export type ExitType = 'stop_out' | 'target' | 'manual';
 export interface RiskAttribution {
   initialStopPrice: number | null;
   initialTargetPrice: number | null;
+  /** Last active protective stop order price at trade close (captures trailed stops). */
+  closingStopPrice: number | null;
   initialRiskPoints: number | null;
   initialRiskUsd: number | null;
   rMultiple: number | null;
@@ -182,24 +184,35 @@ export function attributeTrade(
     }
   }
 
-  // Stop widening: walk the attributed stop order's own lifecycle (same order id)
-  // while the trade was open; widening = the protective distance growing. Only the
-  // automatic paths have a lifecycle to walk (a manual stop is a single number).
+  // Stop widening & closing stop: walk the attributed stop order's own lifecycle
+  // (same order id) while the trade was open; widening = the protective distance
+  // growing, and closingStopPrice = the latest price on that stop before close.
   let stopWidened = false;
   let maxRiskPoints = initialRiskPoints;
-  if (stop && trade.manualStopPrice === null && initialRiskPoints !== null) {
+  let closingStopPrice: number | null = stopPrice;
+  if (stop && trade.manualStopPrice === null) {
+    let lastLoggedStop: number | null = null;
     for (const e of inWindow) {
       if (!sameOrder(e, stop.event) || e.price === null) continue;
-      const risk = protectiveDistance(trade, e.price);
-      if (risk === null) continue;
-      if (maxRiskPoints === null || risk > maxRiskPoints) maxRiskPoints = risk;
+      lastLoggedStop = e.price;
+      if (initialRiskPoints !== null) {
+        const risk = protectiveDistance(trade, e.price);
+        if (risk !== null && (maxRiskPoints === null || risk > maxRiskPoints)) {
+          maxRiskPoints = risk;
+        }
+      }
     }
-    stopWidened = maxRiskPoints !== null && maxRiskPoints > initialRiskPoints + trade.tickSize / 2;
+    if (lastLoggedStop !== null) closingStopPrice = lastLoggedStop;
+    stopWidened =
+      initialRiskPoints !== null &&
+      maxRiskPoints !== null &&
+      maxRiskPoints > initialRiskPoints + trade.tickSize / 2;
   }
 
   return {
     initialStopPrice: stopPrice,
     initialTargetPrice: targetPrice,
+    closingStopPrice,
     initialRiskPoints,
     initialRiskUsd,
     rMultiple,

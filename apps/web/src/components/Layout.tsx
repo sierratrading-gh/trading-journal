@@ -10,9 +10,19 @@ import { PrivacyMenu } from './PrivacyMenu';
 import { TourMenu } from './TourMenu';
 import { OnboardingWizard } from './OnboardingWizard';
 import { GlobalCsvDropOverlay } from './GlobalCsvDropOverlay';
+import { MissingSetupBanner } from './MissingSetupBanner';
+import { MissingSetupProvider } from '../state/MissingSetupContext';
 import { TourOverlay } from '../tour/TourOverlay';
 
 export function Layout(): JSX.Element {
+  return (
+    <MissingSetupProvider>
+      <LayoutInner />
+    </MissingSetupProvider>
+  );
+}
+
+function LayoutInner(): JSX.Element {
   const { t } = useTranslation();
   const { settings, update } = useSettings();
   const { scopedTo } = useAccountScope();
@@ -129,6 +139,7 @@ export function Layout(): JSX.Element {
           </svg>
         </button>
       </header>
+      <MissingSetupBanner />
       <main className={`app-main${wide ? ' app-main--wide' : ''}`}>
         <Outlet />
       </main>

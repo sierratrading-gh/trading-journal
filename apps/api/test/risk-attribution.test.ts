@@ -168,6 +168,7 @@ describe('attributeTrade — mental-stop style (the constraint)', () => {
     expect(r).toEqual({
       initialStopPrice: null,
       initialTargetPrice: null,
+      closingStopPrice: null,
       initialRiskPoints: null,
       initialRiskUsd: null,
       rMultiple: null,

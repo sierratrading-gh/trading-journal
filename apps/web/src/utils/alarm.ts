@@ -63,3 +63,11 @@ export function playCooldownAlarm(): void {
 export function playConfidenceReminder(): void {
   playTones({ freqs: [660, 990], type: 'sine', step: 0.16, length: 0.28, peak: 0.12 });
 }
+
+/**
+ * The mandatory-setup reminder: an insistent double triangle-wave chime played when a
+ * live trade closes without a Strategy tag and `requireStrategyTag` is enabled.
+ */
+export function playSetupReminder(): void {
+  playTones({ freqs: [784, 1046, 784, 1046], type: 'triangle', step: 0.14, length: 0.18, peak: 0.16 });
+}

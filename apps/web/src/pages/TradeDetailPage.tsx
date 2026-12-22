@@ -315,6 +315,57 @@ function TradeDetail({ trade }: { trade: TradeDetailDto }): JSX.Element {
                     )
                   }
                 />
+                <Stat
+                  label={t('detail.stats.postExitMfe')}
+                  node={
+                    stats.postExitMfePoints != null ? (
+                      <MaskedPnl>
+                        <span className="pnl-positive">
+                          {f.number(stats.postExitMfePoints)}
+                          {stats.postExitMfeUsd != null && (
+                            <span className="subtle"> · {f.currency(stats.postExitMfeUsd, stats.currency)}</span>
+                          )}
+                        </span>
+                        {stats.postExitMfeAtUtc && (
+                          <span className="subtle" style={{ display: 'block', fontSize: '0.75rem' }}>
+                            {t('postExit.peakAt', { time: f.time(stats.postExitMfeAtUtc) })}
+                          </span>
+                        )}
+                        {stats.postExitStoppedOut && stats.postExitStopPrice != null && (
+                          <span className="subtle" style={{ display: 'block', fontSize: '0.75rem' }}>
+                            {t('postExit.stoppedAt', { price: f.price(stats.postExitStopPrice) })}
+                          </span>
+                        )}
+                        {!stats.postExitStoppedOut &&
+                          stats.postExitCutoffUtc &&
+                          Date.parse(stats.postExitCutoffUtc) > Date.now() && (
+                            <span className="subtle" style={{ display: 'block', fontSize: '0.75rem' }}>
+                              {t('postExit.trackingUntil', { time: f.time(stats.postExitCutoffUtc) })}
+                            </span>
+                          )}
+                      </MaskedPnl>
+                    ) : (
+                      <Dash />
+                    )
+                  }
+                />
+                <Stat
+                  label={t('detail.stats.postExitMae')}
+                  node={
+                    stats.postExitMaePoints != null ? (
+                      <MaskedPnl>
+                        <span className="pnl-negative">
+                          {f.number(stats.postExitMaePoints)}
+                          {stats.postExitMaeUsd != null && (
+                            <span className="subtle"> · {f.currency(-stats.postExitMaeUsd, stats.currency)}</span>
+                          )}
+                        </span>
+                      </MaskedPnl>
+                    ) : (
+                      <Dash />
+                    )
+                  }
+                />
               </div>
             </div>
           </div>

@@ -8,6 +8,7 @@ import { usePrivacy } from '../state/PrivacyContext';
 import { messageKey } from '../format/format';
 import { playConfidenceReminder, playCooldownAlarm } from '../utils/alarm';
 import { useSettings } from '../state/SettingsContext';
+import { useMissingSetup } from '../state/MissingSetupContext';
 
 /** Nag cadence for a broken cooldown: repeats at these offsets after the alert. */
 const COOLDOWN_NAG_DELAYS_MS = [15_000, 30_000, 45_000, 60_000];
@@ -65,8 +66,15 @@ export function useServerEvents(): void {
   // "Rate your entry" reminder (confidence 1–5). The setting is read through a ref so
   // toggling it doesn't tear down and reopen the SSE connection.
   const { settings } = useSettings();
+  const { enqueue: enqueueMissingSetup } = useMissingSetup();
   const reminderEnabled = useRef(settings.cockpit.confidenceReminderEnabled);
   reminderEnabled.current = settings.cockpit.confidenceReminderEnabled;
+  const requireSetupRef = useRef(settings.cockpit.requireStrategyTag);
+  requireSetupRef.current = settings.cockpit.requireStrategyTag;
+  const enqueueMissingRef = useRef(enqueueMissingSetup);
+  enqueueMissingRef.current = enqueueMissingSetup;
+  const closedSetupIds = useRef<Set<string>>(new Set());
+  const closedSetupFlush = useRef<number | null>(null);
   // Per-trade pending checks (also the replay guard), ids whose 10s window has passed,
   // a symbol per id for the toast, and the coalescing flush timer.
   const reminderTimers = useRef<Map<string, number>>(new Map());
@@ -203,6 +211,25 @@ export function useServerEvents(): void {
           if (data.tradeId) scheduleReminder(data.tradeId, symbol, data.triggeredAt);
         } else if (data.kind === 'trade.closed') {
           push('info', t('trades.closedToast', { symbol }));
+          if (data.tradeId && requireSetupRef.current) {
+            closedSetupIds.current.add(data.tradeId);
+            if (closedSetupFlush.current === null) {
+              closedSetupFlush.current = window.setTimeout(() => {
+                closedSetupFlush.current = null;
+                const ids = [...closedSetupIds.current];
+                closedSetupIds.current.clear();
+                if (ids.length === 0 || !requireSetupRef.current) return;
+                api
+                  .getMissingSetupTrades(ids)
+                  .then(({ trades }) => {
+                    if (trades.length > 0 && requireSetupRef.current) {
+                      enqueueMissingRef.current(trades);
+                    }
+                  })
+                  .catch(() => undefined);
+              }, REMINDER_COALESCE_MS);
+            }
+          }
         }
         return;
       }
@@ -235,6 +262,9 @@ export function useServerEvents(): void {
       if (reminderFlush.current !== null) window.clearTimeout(reminderFlush.current);
       reminderFlush.current = null;
       dueIds.current.clear();
+      if (closedSetupFlush.current !== null) window.clearTimeout(closedSetupFlush.current);
+      closedSetupFlush.current = null;
+      closedSetupIds.current.clear();
     };
   }, [queryClient, push, t, maskMessage]);
 }
