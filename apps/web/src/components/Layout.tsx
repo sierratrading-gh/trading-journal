@@ -9,6 +9,7 @@ import { GlobalAccountPicker } from './GlobalAccountPicker';
 import { PrivacyMenu } from './PrivacyMenu';
 import { TourMenu } from './TourMenu';
 import { OnboardingWizard } from './OnboardingWizard';
+import { GlobalCsvDropOverlay } from './GlobalCsvDropOverlay';
 import { TourOverlay } from '../tour/TourOverlay';
 
 export function Layout(): JSX.Element {
@@ -158,6 +159,7 @@ export function Layout(): JSX.Element {
         </span>
       </footer>
       <OnboardingWizard />
+      <GlobalCsvDropOverlay />
       <TourOverlay />
     </div>
   );

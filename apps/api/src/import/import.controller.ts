@@ -60,6 +60,13 @@ async function readMultipart(req: FastifyRequest): Promise<MultipartBody> {
   return out;
 }
 
+/** Reject binary files (e.g. a renamed PNG/PDF/ZIP) before attempting CSV parsing. */
+function assertTextCsvBuffer(buf: Buffer | undefined): asserts buf is Buffer {
+  if (!buf || buf.length === 0 || buf.subarray(0, 8192).includes(0)) {
+    throw AppException.of('error.import.noRows', {}, 400);
+  }
+}
+
 @Controller('imports')
 export class ImportController {
   constructor(
@@ -76,7 +83,7 @@ export class ImportController {
   @Post('preview')
   async preview(@Req() req: FastifyRequest): Promise<ImportPreviewDto> {
     const { fileBuffer, templateRaw } = await readMultipart(req);
-    if (!fileBuffer) throw AppException.of('error.import.noRows', {}, 400);
+    assertTextCsvBuffer(fileBuffer);
     return this.importService.preview(fileBuffer.toString('utf-8'), templateRaw);
   }
 
@@ -88,7 +95,7 @@ export class ImportController {
   @Post()
   async upload(@Req() req: FastifyRequest): Promise<ImportBatchDto> {
     const { fileBuffer, filename, templateRaw, accounts } = await readMultipart(req);
-    if (!fileBuffer) throw AppException.of('error.import.noRows', {}, 400);
+    assertTextCsvBuffer(fileBuffer);
 
     let template: ImportTemplate;
     try {
@@ -109,7 +116,7 @@ export class ImportController {
   @Post('accounts')
   async accounts(@Req() req: FastifyRequest): Promise<ImportAccountsDto> {
     const { fileBuffer, templateRaw } = await readMultipart(req);
-    if (!fileBuffer) throw AppException.of('error.import.noRows', {}, 400);
+    assertTextCsvBuffer(fileBuffer);
     return this.importService.previewAccounts(fileBuffer.toString('utf-8'), templateRaw);
   }
 

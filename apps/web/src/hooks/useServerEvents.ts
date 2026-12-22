@@ -211,6 +211,9 @@ export function useServerEvents(): void {
       if (data.status === 'ready') {
         void queryClient.invalidateQueries({ queryKey: ['trades'] });
         void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['cockpitSession'] });
+        void queryClient.invalidateQueries({ queryKey: ['calendarMonth'] });
+        void queryClient.invalidateQueries({ queryKey: ['calendarDay'] });
         // The import pipeline fetches market data per (contract, day) — new
         // registry rows may have appeared, so refresh the Settings files table.
         void queryClient.invalidateQueries({ queryKey: ['marketDataFiles'] });

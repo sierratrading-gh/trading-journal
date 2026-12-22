@@ -113,6 +113,7 @@ export function TradeFeedAnnotations({
       {imageOpen && (
         <div
           className={cx(styles.dropzone, dragOver && styles.over)}
+          data-dropzone="image"
           onClick={() => fileRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();

@@ -15,6 +15,7 @@ import { useToast } from '../state/ToastContext';
 import { usePrivacy } from '../state/PrivacyContext';
 import { useFormat } from '../hooks/useFormat';
 import { cx } from '../utils/cx';
+import { isSupportedCsvFile } from './GlobalCsvDropOverlay';
 import styles from './ImportWizard.module.css';
 
 /**
@@ -54,12 +55,29 @@ const splitVocab = (s: string): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+export interface ImportWizardProps {
+  /** Pre-loaded file (e.g. from the global drag-and-drop overlay). Skips the idle dropzone. */
+  initialFile?: File | null;
+  /** Called after an import is queued successfully. */
+  onImported?: () => void;
+  /** Called when the user cancels (e.g. to close the hosting modal). */
+  onCancel?: () => void;
+  /** Omit the outer sunken card wrapper when already inside a modal body. */
+  embedded?: boolean;
+}
+
 /**
  * Import wizard: drop a file → confirm the source timezone + column mapping (with a
- * live, server-computed preview) → import. The confirmed template travels with the
- * file and is persisted on the batch. Replaces the bare dropzone in Settings.
+ * live, server-computed preview) → import. When the server's suggested template maps
+ * cleanly with zero errors, mapping controls collapse into a compact quick-confirm
+ * summary for fast repeat intraday imports.
  */
-export function ImportWizard(): JSX.Element {
+export function ImportWizard({
+  initialFile = null,
+  onImported,
+  onCancel,
+  embedded = false,
+}: ImportWizardProps = {}): JSX.Element {
   const { t } = useTranslation();
   const fmt = useFormat();
   const queryClient = useQueryClient();
@@ -67,12 +85,14 @@ export function ImportWizard(): JSX.Element {
   const { maskAccount } = usePrivacy();
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedInitialFileRef = useRef<File | null>(null);
 
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreviewDto | null>(null);
   const [template, setTemplate] = useState<ImportTemplate | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingMapping, setEditingMapping] = useState(false);
   // Account selection: the distinct accounts in the file + the set chosen to import.
   const [accounts, setAccounts] = useState<ImportAccountOption[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -83,6 +103,7 @@ export function ImportWizard(): JSX.Element {
     setPreview(null);
     setTemplate(null);
     setBusy(false);
+    setEditingMapping(false);
     setAccounts(null);
     setSelected(new Set());
     if (inputRef.current) inputRef.current.value = '';
@@ -122,8 +143,9 @@ export function ImportWizard(): JSX.Element {
   );
 
   const startPreview = useCallback(
-    async (f: File) => {
+    async (f: File, cancelOnError = false) => {
       setFile(f);
+      setEditingMapping(false);
       setBusy(true);
       try {
         const p = await api.previewImport(f);
@@ -132,12 +154,19 @@ export function ImportWizard(): JSX.Element {
       } catch (err) {
         showError(err, 'imports.previewError');
         reset();
+        if (cancelOnError) onCancel?.();
       } finally {
         setBusy(false);
       }
     },
-    [reset, showError],
+    [reset, showError, onCancel],
   );
+
+  useEffect(() => {
+    if (!initialFile || loadedInitialFileRef.current === initialFile) return;
+    loadedInitialFileRef.current = initialFile;
+    void startPreview(initialFile, true);
+  }, [initialFile, startPreview]);
 
   // Re-run the preview (debounced) against the edited template so the table stays live.
   const repreview = useCallback((f: File, tpl: ImportTemplate) => {
@@ -167,17 +196,65 @@ export function ImportWizard(): JSX.Element {
       push('info', t('toast.importQueued'));
       void queryClient.invalidateQueries({ queryKey: ['imports'] });
       reset();
+      onImported?.();
     },
     onError: (err) => showError(err, 'common.error'),
   });
 
+  const handleCancel = useCallback(() => {
+    reset();
+    onCancel?.();
+  }, [reset, onCancel]);
+
   const onFiles = (files: FileList | null): void => {
     const f = files?.[0];
-    if (f) void startPreview(f);
+    if (!f) return;
+    if (!isSupportedCsvFile(f)) {
+      push('error', t('imports.unsupportedFile'));
+      return;
+    }
+    void startPreview(f);
   };
 
-  // --- Idle: dropzone -------------------------------------------------------
+  const requiredUnmapped = template
+    ? REQUIRED_CANONICAL_FIELDS.some((field) => !template.mapping[field])
+    : true;
+  const noAccountSelected = accounts !== null && selected.size === 0;
+  const canImport = Boolean(file && template && preview) && !requiredUnmapped && !noAccountSelected && !upload.isPending;
+  const canQuickConfirm = Boolean(
+    preview && !requiredUnmapped && preview.errorCount === 0 && preview.mappedPreview.length > 0,
+  );
+  const showFullConfig = editingMapping || !canQuickConfirm;
+
+  const submitImport = useCallback(() => {
+    if (!file || !template || !canImport) return;
+    upload.mutate({ file, template, accounts: accounts ? [...selected] : undefined });
+  }, [file, template, canImport, upload, accounts, selected]);
+
+  // Allow Enter to confirm immediately in quick-confirm mode (unless focused on an
+  // interactive control like a checkbox, button, or input).
+  useEffect(() => {
+    if (!file || !preview || !template || showFullConfig || !canImport) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('button, a, input, select, textarea, summary')) return;
+      e.preventDefault();
+      submitImport();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [file, preview, template, showFullConfig, canImport, submitImport]);
+
+  // --- Idle: dropzone (or loading state when pre-loaded via initialFile) ----
   if (!file || !preview || !template) {
+    if (initialFile) {
+      return (
+        <div className={styles.loadingInitial}>
+          <span className="subtle">{t('common.loading')}</span>
+        </div>
+      );
+    }
     return (
       <div
         className={`dropzone ${dragging ? 'drag' : ''}`}
@@ -221,10 +298,6 @@ export function ImportWizard(): JSX.Element {
     updateTemplate({ ...template, mapping });
   };
 
-  const requiredUnmapped = REQUIRED_CANONICAL_FIELDS.some((field) => !template.mapping[field]);
-  const noAccountSelected = accounts !== null && selected.size === 0;
-  const canImport = !requiredUnmapped && !noAccountSelected && !upload.isPending;
-
   const toggleAccount = (identifier: string, on: boolean): void =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -262,69 +335,116 @@ export function ImportWizard(): JSX.Element {
     );
   };
 
+  const mappedRequiredCount = REQUIRED_CANONICAL_FIELDS.filter((field) => Boolean(template.mapping[field])).length;
+
   return (
-    <div className={cx(styles.importConfig, 'stack')}>
+    <div className={cx(!embedded && styles.importConfig, 'stack')}>
       <div className={styles.configHead}>
         <div>
           <strong>{file.name}</strong>
           <div className="subtle">
-            {t('imports.configure.subtitle', { count: preview.rowCountEstimate })}
+            {showFullConfig
+              ? t('imports.configure.subtitle', { count: preview.rowCountEstimate })
+              : t('imports.quick.subtitle', { count: preview.rowCountEstimate })}
           </div>
         </div>
-        <button className="btn btn-sm" onClick={reset} disabled={upload.isPending}>
-          {t('actions.cancel')}
-        </button>
+        {!embedded && (
+          <button className="btn btn-sm" onClick={handleCancel} disabled={upload.isPending}>
+            {t('actions.cancel')}
+          </button>
+        )}
       </div>
 
-      <div className="field">
-        <label htmlFor="imp-tz">{t('imports.configure.timezone')}</label>
-        <select
-          id="imp-tz"
-          className="input"
-          value={options.sourceTimezone}
-          onChange={(e) => setOption({ sourceTimezone: e.target.value })}
-        >
-          {timezoneOptions(options.sourceTimezone).map((z) => (
-            <option key={z} value={z}>
-              {z}
-            </option>
-          ))}
-        </select>
-        <span className="hint">{t('imports.configure.timezoneHint')}</span>
-      </div>
-
-      <div className="field">
-        <label>{t('imports.configure.mapping')}</label>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>{t('imports.configure.field')}</th>
-                <th>{t('imports.configure.column')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {REQUIRED_CANONICAL_FIELDS.map((field) => (
-                <MapRow key={field} field={field} />
-              ))}
-            </tbody>
-          </table>
+      {!showFullConfig ? (
+        <div className={styles.quickSummary}>
+          <div className={styles.quickSummaryMeta}>
+            <span className="badge badge-success">
+              {t('imports.quick.fieldsMatched', {
+                matched: mappedRequiredCount,
+                total: REQUIRED_CANONICAL_FIELDS.length,
+              })}
+            </span>
+            <span className="subtle">{options.sourceTimezone}</span>
+            {(options.priceScale ?? 1) !== 1 && (
+              <span className="subtle">÷{options.priceScale}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setEditingMapping(true)}
+            disabled={upload.isPending}
+          >
+            {t('imports.quick.editMapping')}
+          </button>
         </div>
-      </div>
+      ) : (
+        <>
+          {canQuickConfirm && (
+            <div className={styles.quickSummary}>
+              <span className="subtle">{t('imports.quick.editingHint')}</span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setEditingMapping(false)}
+                disabled={upload.isPending}
+              >
+                {t('imports.quick.hideMapping')}
+              </button>
+            </div>
+          )}
 
-      <div className="field">
-        <label htmlFor="imp-scale">{t('imports.configure.priceScale')}</label>
-        <input
-          id="imp-scale"
-          className="input"
-          type="number"
-          min={1}
-          step={1}
-          value={options.priceScale ?? 1}
-          onChange={(e) => setOption({ priceScale: Math.max(1, Number(e.target.value) || 1) })}
-        />
-        <span className="hint">{t('imports.configure.priceScaleHint')}</span>
-      </div>
+          <div className="field">
+            <label htmlFor="imp-tz">{t('imports.configure.timezone')}</label>
+            <select
+              id="imp-tz"
+              className="input"
+              value={options.sourceTimezone}
+              onChange={(e) => setOption({ sourceTimezone: e.target.value })}
+            >
+              {timezoneOptions(options.sourceTimezone).map((z) => (
+                <option key={z} value={z}>
+                  {z}
+                </option>
+              ))}
+            </select>
+            <span className="hint">{t('imports.configure.timezoneHint')}</span>
+          </div>
+
+          <div className="field">
+            <label>{t('imports.configure.mapping')}</label>
+            <div className="table-wrap">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>{t('imports.configure.field')}</th>
+                    <th>{t('imports.configure.column')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {REQUIRED_CANONICAL_FIELDS.map((field) => (
+                    <MapRow key={field} field={field} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="imp-scale">{t('imports.configure.priceScale')}</label>
+            <input
+              id="imp-scale"
+              className="input"
+              type="number"
+              min={1}
+              step={1}
+              value={options.priceScale ?? 1}
+              onChange={(e) => setOption({ priceScale: Math.max(1, Number(e.target.value) || 1) })}
+            />
+            <span className="hint">{t('imports.configure.priceScaleHint')}</span>
+          </div>
+        </>
+      )}
 
       {accounts && accounts.length > 0 && (
         <div className="field">
@@ -366,66 +486,68 @@ export function ImportWizard(): JSX.Element {
         </div>
       )}
 
-      <details className={styles.advanced}>
-        <summary>{t('imports.configure.advanced')}</summary>
-        <div className="stack">
-          <div className="field">
-            <label>{t('imports.configure.optionalCols')}</label>
-            <div className="table-wrap">
-              <table className="data">
-                <tbody>
-                  {OPTIONAL_FIELDS.map((field) => (
-                    <MapRow key={field} field={field} />
-                  ))}
-                </tbody>
-              </table>
+      {showFullConfig && (
+        <details className={styles.advanced}>
+          <summary>{t('imports.configure.advanced')}</summary>
+          <div className="stack">
+            <div className="field">
+              <label>{t('imports.configure.optionalCols')}</label>
+              <div className="table-wrap">
+                <table className="data">
+                  <tbody>
+                    {OPTIONAL_FIELDS.map((field) => (
+                      <MapRow key={field} field={field} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="imp-delim">{t('imports.configure.delimiter')}</label>
+              <select
+                id="imp-delim"
+                className="input"
+                value={options.delimiter}
+                onChange={(e) => setOption({ delimiter: e.target.value })}
+              >
+                <option value={'\t'}>{t('imports.configure.delimiter.tab')}</option>
+                <option value={','}>{t('imports.configure.delimiter.comma')}</option>
+                <option value={';'}>{t('imports.configure.delimiter.semicolon')}</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="imp-dec">{t('imports.configure.decimal')}</label>
+              <select
+                id="imp-dec"
+                className="input"
+                value={options.decimalSeparator}
+                onChange={(e) => setOption({ decimalSeparator: e.target.value === ',' ? ',' : '.' })}
+              >
+                <option value=".">.</option>
+                <option value=",">,</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="imp-buy">{t('imports.configure.buyValues')}</label>
+              <input
+                id="imp-buy"
+                className="input"
+                value={options.buyValues.join(', ')}
+                onChange={(e) => setOption({ buyValues: splitVocab(e.target.value) })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="imp-sell">{t('imports.configure.sellValues')}</label>
+              <input
+                id="imp-sell"
+                className="input"
+                value={options.sellValues.join(', ')}
+                onChange={(e) => setOption({ sellValues: splitVocab(e.target.value) })}
+              />
             </div>
           </div>
-          <div className="field">
-            <label htmlFor="imp-delim">{t('imports.configure.delimiter')}</label>
-            <select
-              id="imp-delim"
-              className="input"
-              value={options.delimiter}
-              onChange={(e) => setOption({ delimiter: e.target.value })}
-            >
-              <option value={'\t'}>{t('imports.configure.delimiter.tab')}</option>
-              <option value={','}>{t('imports.configure.delimiter.comma')}</option>
-              <option value={';'}>{t('imports.configure.delimiter.semicolon')}</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="imp-dec">{t('imports.configure.decimal')}</label>
-            <select
-              id="imp-dec"
-              className="input"
-              value={options.decimalSeparator}
-              onChange={(e) => setOption({ decimalSeparator: e.target.value === ',' ? ',' : '.' })}
-            >
-              <option value=".">.</option>
-              <option value=",">,</option>
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="imp-buy">{t('imports.configure.buyValues')}</label>
-            <input
-              id="imp-buy"
-              className="input"
-              value={options.buyValues.join(', ')}
-              onChange={(e) => setOption({ buyValues: splitVocab(e.target.value) })}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="imp-sell">{t('imports.configure.sellValues')}</label>
-            <input
-              id="imp-sell"
-              className="input"
-              value={options.sellValues.join(', ')}
-              onChange={(e) => setOption({ sellValues: splitVocab(e.target.value) })}
-            />
-          </div>
-        </div>
-      </details>
+        </details>
+      )}
 
       <div className="field">
         <label>
@@ -470,13 +592,13 @@ export function ImportWizard(): JSX.Element {
       </div>
 
       <div className={styles.configActions}>
-        <button className="btn" onClick={reset} disabled={upload.isPending}>
+        <button className="btn" onClick={handleCancel} disabled={upload.isPending}>
           {t('actions.cancel')}
         </button>
         <button
           className="btn btn-primary"
           disabled={!canImport}
-          onClick={() => upload.mutate({ file, template, accounts: accounts ? [...selected] : undefined })}
+          onClick={submitImport}
         >
           {upload.isPending ? t('imports.uploading') : t('imports.configure.import')}
         </button>

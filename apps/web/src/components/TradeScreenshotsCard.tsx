@@ -90,6 +90,7 @@ export function TradeScreenshotsCard({
       </div>
       <div
         className={cx('card-body', styles.screenshotDropzone, dragOver && styles.over)}
+        data-dropzone="image"
         onClick={() => fileRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
