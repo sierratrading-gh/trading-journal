@@ -1490,6 +1490,7 @@ export interface CockpitTradeDto {
   id: string;
   accountId: string;
   accountIdentifier: string;
+  decisionId: string | null;
   contractSymbol: string;
   symbolRoot: string;
   direction: TradeDirection;
@@ -1834,6 +1835,8 @@ export interface CockpitAlertDto {
   severity: CockpitAlertSeverity;
   message: TranslatableMessage;
   tradeId: string | null;
+  /** Decision id of the trade that triggered this alert (null for state-based / ungrouped alerts). */
+  decisionId: string | null;
   createdAt: string;
   acknowledgedAt: string | null;
   /**
@@ -1841,6 +1844,11 @@ export interface CockpitAlertDto {
    * the intervention fires in their own words. Null when no if-then covers this type.
    */
   ifThenResponse: string | null;
+}
+
+/** Batch-acknowledge multiple cockpit alerts in one request (e.g. a grouped decision banner). */
+export interface AcknowledgeAlertsBatchDto {
+  ids: string[];
 }
 
 /**

@@ -110,9 +110,13 @@ export function CockpitPage(): JSX.Element {
   const s = useMemo<CockpitSessionDto | undefined>(() => {
     const raw = session.data;
     if (!raw || accountScope === null) return raw;
-    if (accountScope.length === 0) return { ...raw, trades: [] };
+    if (accountScope.length === 0) return { ...raw, trades: [], alerts: [] };
     const selectedSet = new Set(accountScope);
-    return { ...raw, trades: raw.trades.filter((tr) => selectedSet.has(tr.accountId)) };
+    return {
+      ...raw,
+      trades: raw.trades.filter((tr) => selectedSet.has(tr.accountId)),
+      alerts: raw.alerts.filter((a) => a.accountId === null || selectedSet.has(a.accountId)),
+    };
   }, [session.data, accountScope]);
 
   if (session.isLoading) return <LoadingState />;
@@ -492,6 +496,66 @@ const SEVERITY_CLASS: Record<CockpitAlertDto['severity'], string | undefined> = 
   critical: styles.alertCritical,
 };
 
+const SEVERITY_RANK: Record<CockpitAlertDto['severity'], number> = {
+  info: 1,
+  warning: 2,
+  critical: 3,
+};
+
+interface GroupedCockpitAlert {
+  key: string;
+  alertIds: string[];
+  severity: CockpitAlertDto['severity'];
+  accounts: string[];
+  /** One representative alert per distinct alert type in this group. */
+  items: CockpitAlertDto[];
+  ifThenResponses: string[];
+}
+
+/**
+ * Collapse per-account alert rows into decision-level (for trade-linked alerts) or
+ * rule-level (for session state alerts) banners so a 7-account copy burst shows ONE
+ * banner and dismisses in ONE click.
+ */
+function groupCockpitAlerts(alerts: readonly CockpitAlertDto[]): GroupedCockpitAlert[] {
+  const byKey = new Map<string, CockpitAlertDto[]>();
+  for (const a of alerts) {
+    const key = a.decisionId
+      ? `dec:${a.decisionId}`
+      : a.tradeId === null
+        ? `state:${a.type}`
+        : `alert:${a.id}`;
+    const list = byKey.get(key);
+    if (list) list.push(a);
+    else byKey.set(key, [a]);
+  }
+
+  const groups: GroupedCockpitAlert[] = [];
+  for (const [key, members] of byKey) {
+    let severity: CockpitAlertDto['severity'] = 'info';
+    const accountSet = new Set<string>();
+    const byType = new Map<CockpitAlertDto['type'], CockpitAlertDto>();
+    const ifThenSet = new Set<string>();
+
+    for (const m of members) {
+      if (SEVERITY_RANK[m.severity] > SEVERITY_RANK[severity]) severity = m.severity;
+      if (m.accountIdentifier) accountSet.add(m.accountIdentifier);
+      if (!byType.has(m.type)) byType.set(m.type, m);
+      if (m.ifThenResponse) ifThenSet.add(m.ifThenResponse);
+    }
+
+    groups.push({
+      key,
+      alertIds: members.map((m) => m.id),
+      severity,
+      accounts: [...accountSet],
+      items: [...byType.values()],
+      ifThenResponses: [...ifThenSet],
+    });
+  }
+  return groups;
+}
+
 // --- Tilt banner (active alerts + lockout summary + notification opt-in) -----
 
 function TiltBanner({ session }: { session: CockpitSessionDto }): JSX.Element | null {
@@ -500,17 +564,18 @@ function TiltBanner({ session }: { session: CockpitSessionDto }): JSX.Element | 
   const refresh = useRefreshSession();
   const { push } = useToast();
   const { maskAccount, maskMessage } = usePrivacy();
-  const unacked = session.alerts.filter((a) => !a.acknowledgedAt);
+  const unacked = useMemo(() => session.alerts.filter((a) => !a.acknowledgedAt), [session.alerts]);
+  const groups = useMemo(() => groupCockpitAlerts(unacked), [unacked]);
   const locked = session.accounts.filter((a) => a.lockedOut);
 
-  const ack = useMutation({
-    mutationFn: (id: string) => api.acknowledgeAlert(id),
+  const ackBatch = useMutation({
+    mutationFn: (ids: string[]) => api.acknowledgeAlerts(ids),
     onSuccess: refresh,
     onError: (err) =>
       push('error', err instanceof ApiRequestError ? f.message(err.payload) : t('common.error')),
   });
 
-  if (unacked.length === 0 && locked.length === 0) return null;
+  if (groups.length === 0 && locked.length === 0) return null;
 
   return (
     // Live region so assistive tech announces alerts as they fire; critical ones interrupt.
@@ -521,29 +586,66 @@ function TiltBanner({ session }: { session: CockpitSessionDto }): JSX.Element | 
           <span className="subtle">{locked.map((a) => maskAccount(a.identifier)).join(', ')}</span>
         </div>
       )}
-      {unacked.map((a) => (
-        <div
-          key={a.id}
-          className={cx('card', styles.alert, SEVERITY_CLASS[a.severity])}
-          role={a.severity === 'critical' ? 'alert' : 'status'}
-        >
-          <span className={styles.alertSeverity}>{t(`cockpit.severity.${a.severity}`)}</span>
-          <span className={styles.alertBody}>
-            <span className={styles.alertText}>{f.message(maskMessage(a.message))}</span>
-            {/* The trader's own pre-committed response, fired at the trigger moment. */}
-            {a.ifThenResponse && (
-              <span className={styles.alertResponse}>
-                {t('cockpit.alert.ifThen')} “{a.ifThenResponse}”
+      {groups.map((g) => {
+        const isMultiAccount = g.accounts.length > 1;
+        const accountsLabel = t('cockpit.alert.accountsCount', { count: g.accounts.length });
+        const accountsTooltip = g.accounts.map((a) => maskAccount(a)).join(', ');
+        return (
+          <div
+            key={g.key}
+            className={cx('card', styles.alert, SEVERITY_CLASS[g.severity])}
+            role={g.severity === 'critical' ? 'alert' : 'status'}
+          >
+            <span className={styles.alertSeverity}>{t(`cockpit.severity.${g.severity}`)}</span>
+            <span className={styles.alertBody}>
+              {g.items.map((a) => {
+                const baseMsg = isMultiAccount && a.message.data && 'account' in a.message.data
+                  ? { ...a.message, data: { ...a.message.data, account: accountsLabel } }
+                  : maskMessage(a.message);
+                return (
+                  <span key={a.id} className={styles.alertText}>
+                    {f.message(baseMsg)}
+                  </span>
+                );
+              })}
+              {/* The trader's own pre-committed response(s), fired at the trigger moment. */}
+              {g.ifThenResponses.map((resp) => (
+                <span key={resp} className={styles.alertResponse}>
+                  {t('cockpit.alert.ifThen')} “{resp}”
+                </span>
+              ))}
+            </span>
+            {isMultiAccount && (
+              <span className={cx('badge', styles.alertAccountsBadge)} title={accountsTooltip}>
+                {accountsLabel}
               </span>
             )}
-          </span>
-          <span className="spacer" />
-          <button className="btn btn-sm" disabled={ack.isPending} onClick={() => ack.mutate(a.id)}>
-            {t('cockpit.alert.dismiss')}
-          </button>
-        </div>
-      ))}
-      <NotificationToggle />
+            <span className="spacer" />
+            <button
+              className="btn btn-sm"
+              disabled={ackBatch.isPending}
+              onClick={() => ackBatch.mutate(g.alertIds)}
+            >
+              {t('cockpit.alert.dismiss')}
+            </button>
+          </div>
+        );
+      })}
+      <div className={styles.alertFooter}>
+        <NotificationToggle />
+        {groups.length > 1 && (
+          <>
+            <span className="spacer" />
+            <button
+              className="btn btn-sm"
+              disabled={ackBatch.isPending}
+              onClick={() => ackBatch.mutate(unacked.map((a) => a.id))}
+            >
+              {t('cockpit.alert.dismissAll', { count: groups.length })}
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

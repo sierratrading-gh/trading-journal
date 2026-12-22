@@ -101,6 +101,9 @@ export class DecisionsService {
           data: { decisionId: decision.id },
         });
         reassigned += stale.length;
+        if (c.tradeIds.length > 1) {
+          await this.propagateClusterAnnotations(c.tradeIds);
+        }
       }
     }
 
@@ -114,6 +117,83 @@ export class DecisionsService {
       );
     }
     return { decisions: clusters.length, trades: reassigned };
+  }
+
+  /**
+   * Backfill decision-level user annotations (`confidence`, `planning`, `reviewedAt`,
+   * `playbookId`, and tags) from already-annotated siblings onto newly attached/unset
+   * members of a fleet decision. Only fills `null` / empty slots so explicit values are
+   * never overwritten. Runs only when a cluster's membership actually changed.
+   */
+  private async propagateClusterAnnotations(tradeIds: string[]): Promise<void> {
+    const members = await this.prisma.trade.findMany({
+      where: { id: { in: tradeIds } },
+      select: {
+        id: true,
+        confidence: true,
+        planning: true,
+        reviewedAt: true,
+        playbookId: true,
+        tags: { select: { tagId: true } },
+      },
+      orderBy: [{ openedAtUtc: 'asc' }, { id: 'asc' }],
+    });
+    if (members.length < 2) return;
+
+    const donorConfidence = members.find((m) => m.confidence != null)?.confidence ?? null;
+    if (donorConfidence != null) {
+      const missing = members.filter((m) => m.confidence == null).map((m) => m.id);
+      if (missing.length > 0) {
+        await this.prisma.trade.updateMany({
+          where: { id: { in: missing } },
+          data: { confidence: donorConfidence },
+        });
+      }
+    }
+
+    const donorPlanning = members.find((m) => m.planning != null)?.planning ?? null;
+    if (donorPlanning != null) {
+      const missing = members.filter((m) => m.planning == null).map((m) => m.id);
+      if (missing.length > 0) {
+        await this.prisma.trade.updateMany({
+          where: { id: { in: missing } },
+          data: { planning: donorPlanning },
+        });
+      }
+    }
+
+    const donorReviewedAt = members.find((m) => m.reviewedAt != null)?.reviewedAt ?? null;
+    if (donorReviewedAt != null) {
+      const missing = members.filter((m) => m.reviewedAt == null).map((m) => m.id);
+      if (missing.length > 0) {
+        await this.prisma.trade.updateMany({
+          where: { id: { in: missing } },
+          data: { reviewedAt: donorReviewedAt },
+        });
+      }
+    }
+
+    const donorPlaybookId = members.find((m) => m.playbookId != null)?.playbookId ?? null;
+    if (donorPlaybookId != null) {
+      const missing = members.filter((m) => m.playbookId == null).map((m) => m.id);
+      if (missing.length > 0) {
+        await this.prisma.trade.updateMany({
+          where: { id: { in: missing } },
+          data: { playbookId: donorPlaybookId },
+        });
+      }
+    }
+
+    const donorTagIds = [...new Set(members.flatMap((m) => m.tags.map((t) => t.tagId)))];
+    if (donorTagIds.length > 0) {
+      const untagged = members.filter((m) => m.tags.length === 0).map((m) => m.id);
+      if (untagged.length > 0) {
+        await this.prisma.tradeTag.createMany({
+          data: untagged.flatMap((tradeId) => donorTagIds.map((tagId) => ({ tradeId, tagId }))),
+          skipDuplicates: true,
+        });
+      }
+    }
   }
 
   /**

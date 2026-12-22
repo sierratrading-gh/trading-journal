@@ -305,6 +305,7 @@ function toTradeDto(t: FeedTrade, violation: boolean): CockpitTradeDto {
     id: t.id,
     accountId: t.accountId,
     accountIdentifier: t.account.identifier,
+    decisionId: t.decisionId,
     contractSymbol: t.contractSymbol,
     symbolRoot: t.instrument.symbolRoot,
     direction: t.direction,
@@ -337,7 +338,10 @@ function toTradeDto(t: FeedTrade, violation: boolean): CockpitTradeDto {
   };
 }
 
-type AlertRow = CockpitAlert & { account: { identifier: string } | null };
+type AlertRow = CockpitAlert & {
+  account: { identifier: string } | null;
+  trade: { decisionId: string | null } | null;
+};
 
 function toAlertDto(a: AlertRow, ifThenResponse: string | null): CockpitAlertDto {
   return {
@@ -349,6 +353,7 @@ function toAlertDto(a: AlertRow, ifThenResponse: string | null): CockpitAlertDto
     severity: a.severity as CockpitAlertSeverity,
     message: a.message as unknown as TranslatableMessage,
     tradeId: a.tradeId,
+    decisionId: a.trade?.decisionId ?? null,
     createdAt: a.createdAt.toISOString(),
     acknowledgedAt: a.acknowledgedAt ? a.acknowledgedAt.toISOString() : null,
     ifThenResponse,
@@ -438,7 +443,10 @@ export class CockpitService {
         }),
         this.prisma.cockpitAlert.findMany({
           where: { tradingDate },
-          include: { account: { select: { identifier: true } } },
+          include: {
+            account: { select: { identifier: true } },
+            trade: { select: { decisionId: true } },
+          },
           orderBy: { createdAt: 'desc' },
         }),
         this.prisma.sessionReview.findUnique({ where: { tradingDate } }),
@@ -735,6 +743,33 @@ export class CockpitService {
     const ifThenByTrigger = ifThenResponseMap(
       await this.prisma.ifThenPlan.findMany({ where: { active: true }, orderBy: { updatedAt: 'desc' } }),
     );
+    // Session-wide existing alerts (with decisionId) so a late-arriving copied sibling in
+    // an already-dismissed decision is persisted as acknowledged and never resurrects the banner.
+    const sessionAlerts = await this.prisma.cockpitAlert.findMany({
+      where: { tradingDate },
+      select: {
+        accountId: true,
+        type: true,
+        tradeId: true,
+        acknowledgedAt: true,
+        trade: { select: { decisionId: true } },
+      },
+    });
+    const ackedByDecisionType = new Set<string>();
+    const seenByAccount = new Map<string, Set<string>>();
+    for (const e of sessionAlerts) {
+      if (e.accountId) {
+        let s = seenByAccount.get(e.accountId);
+        if (!s) {
+          s = new Set<string>();
+          seenByAccount.set(e.accountId, s);
+        }
+        s.add(e.tradeId ? `${e.type}:${e.tradeId}` : e.type);
+      }
+      if (e.acknowledgedAt && e.trade?.decisionId) {
+        ackedByDecisionType.add(`${e.trade.decisionId}:${e.type}`);
+      }
+    }
 
     for (const accountId of unique) {
       const account = await this.prisma.account.findUnique({
@@ -753,6 +788,7 @@ export class CockpitService {
         },
         select: {
           id: true,
+          decisionId: true,
           openedAtUtc: true,
           closedAtUtc: true,
           status: true,
@@ -765,6 +801,7 @@ export class CockpitService {
           instrument: { select: { scratchTicks: true } },
         },
       });
+      const decisionByTradeId = new Map(rows.map((r) => [r.id, r.decisionId]));
       const trades: TiltTrade[] = rows.map((t) => {
         // Trade.pnlTicks is aggregate (point-contracts / tickSize); the scratch band is
         // a per-contract price distance, so divide by the size that produced it.
@@ -792,14 +829,14 @@ export class CockpitService {
       if (candidates.length === 0) continue;
 
       // Dedup against alerts already raised for this (session, account).
-      const existing = await this.prisma.cockpitAlert.findMany({
-        where: { tradingDate, accountId },
-        select: { type: true, tradeId: true },
-      });
-      const seen = new Set(existing.map((e) => (e.tradeId ? `${e.type}:${e.tradeId}` : e.type)));
+      const seen = seenByAccount.get(accountId) ?? new Set<string>();
 
       for (const c of candidates) {
         if (seen.has(c.dedupKey)) continue;
+        seen.add(c.dedupKey);
+        const decisionId = c.tradeId ? (decisionByTradeId.get(c.tradeId) ?? null) : null;
+        const alreadyDismissedForDecision =
+          decisionId != null && ackedByDecisionType.has(`${decisionId}:${c.type}`);
         await this.prisma.cockpitAlert.create({
           data: {
             tradingDate,
@@ -808,13 +845,16 @@ export class CockpitService {
             severity: c.severity,
             message: c.message as unknown as Prisma.InputJsonValue,
             tradeId: c.tradeId,
+            acknowledgedAt: alreadyDismissedForDecision ? new Date() : null,
           },
         });
+        if (alreadyDismissedForDecision) continue;
         this.events.emit({
           kind: 'cockpit.alert',
           accountId,
           accountIdentifier: account.identifier,
           tradeId: c.tradeId ?? undefined,
+          decisionId: decisionId ?? undefined,
           alertType: c.type,
           severity: c.severity,
           message: c.message,
@@ -1000,11 +1040,69 @@ export class CockpitService {
     this.emitEnforcementChanged();
   }
 
-  /** Acknowledge (dismiss) an alert so it leaves the active banner. */
+  /**
+   * Acknowledge (dismiss) an alert so it leaves the active banner. Cascades across all
+   * unacknowledged alerts belonging to the same trade decision so dismissing one copy
+   * clears the whole fleet decision in one click.
+   */
   async acknowledgeAlert(id: string): Promise<void> {
-    const alert = await this.prisma.cockpitAlert.findUnique({ where: { id }, select: { id: true } });
+    const alert = await this.prisma.cockpitAlert.findUnique({
+      where: { id },
+      select: { id: true, tradingDate: true, trade: { select: { decisionId: true } } },
+    });
     if (!alert) throw AppException.of('error.notFound', { resource: 'alert' }, 404);
-    await this.prisma.cockpitAlert.update({ where: { id }, data: { acknowledgedAt: new Date() } });
+    const now = new Date();
+    const decisionId = alert.trade?.decisionId ?? null;
+    if (decisionId) {
+      await this.prisma.cockpitAlert.updateMany({
+        where: {
+          tradingDate: alert.tradingDate,
+          acknowledgedAt: null,
+          OR: [{ id }, { trade: { decisionId } }],
+        },
+        data: { acknowledgedAt: now },
+      });
+    } else {
+      await this.prisma.cockpitAlert.update({ where: { id }, data: { acknowledgedAt: now } });
+    }
+  }
+
+  /**
+   * Batch-acknowledge a set of alerts in one call (used by grouped Cockpit alert banners
+   * and "Dismiss all"). Also cascades across any sibling alerts sharing a referenced
+   * trade decision so latecomers that arrived just before the click are cleared too.
+   */
+  async acknowledgeAlerts(ids: string[]): Promise<void> {
+    const unique = [...new Set(ids.filter((id) => typeof id === 'string' && id.length > 0))];
+    if (unique.length === 0) return;
+    const rows = await this.prisma.cockpitAlert.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, tradingDate: true, trade: { select: { decisionId: true } } },
+    });
+    if (rows.length === 0) return;
+
+    const now = new Date();
+    const byDateDecisions = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const decisionId = r.trade?.decisionId;
+      if (!decisionId) continue;
+      let set = byDateDecisions.get(r.tradingDate);
+      if (!set) {
+        set = new Set<string>();
+        byDateDecisions.set(r.tradingDate, set);
+      }
+      set.add(decisionId);
+    }
+
+    const orClauses: Prisma.CockpitAlertWhereInput[] = [{ id: { in: unique } }];
+    for (const [tradingDate, decisionIds] of byDateDecisions) {
+      orClauses.push({ tradingDate, trade: { decisionId: { in: [...decisionIds] } } });
+    }
+
+    await this.prisma.cockpitAlert.updateMany({
+      where: { acknowledgedAt: null, OR: orClauses },
+      data: { acknowledgedAt: now },
+    });
   }
 
   /**

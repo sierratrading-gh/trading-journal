@@ -79,6 +79,10 @@ class SetReviewedBody {
   @IsBoolean() reviewed!: boolean;
 }
 
+class AcknowledgeAlertsBatchBody {
+  @IsArray() @IsString({ each: true }) ids!: string[];
+}
+
 class UpsertWeeklyReviewBody {
   @IsOptional() @IsString() focus?: string | null;
   @IsOptional() @IsIn([...GOAL_OUTCOMES]) focusGrade?: GoalOutcome | null;
@@ -163,6 +167,13 @@ export class CockpitController {
   @Put('trades/:id/best-of-day')
   setBestOfDay(@Param('id') id: string, @Body() body: SetBestTradeBody): Promise<{ bestOfDay: boolean }> {
     return this.cockpit.setBestTradeOfDay(id, body.best);
+  }
+
+  /** Batch-acknowledge a group of tilt alerts in one request. */
+  @Put('alerts/ack')
+  async acknowledgeAlerts(@Body() body: AcknowledgeAlertsBatchBody): Promise<{ ok: true }> {
+    await this.cockpit.acknowledgeAlerts(body.ids);
+    return { ok: true };
   }
 
   /** Acknowledge (dismiss) a tilt alert so it leaves the active banner. */

@@ -393,6 +393,8 @@ export const api = {
     }),
   acknowledgeAlert: (id: string) =>
     request<{ ok: true }>(`/cockpit/alerts/${id}/ack`, { method: 'PUT' }),
+  acknowledgeAlerts: (ids: string[]) =>
+    request<{ ok: true }>('/cockpit/alerts/ack', { method: 'PUT', body: JSON.stringify({ ids }) }),
   /** Start (or replace) the manual cooldown timer. */
   startCooldown: (seconds: number) =>
     request<ManualCooldownDto>('/cockpit/cooldown', { method: 'PUT', body: JSON.stringify({ seconds }) }),

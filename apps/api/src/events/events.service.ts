@@ -25,6 +25,7 @@ export interface AppEvent {
   accountId?: string;
   accountIdentifier?: string;
   tradeId?: string;
+  decisionId?: string;
   contractSymbol?: string;
   /** Signed current net position after this event (0 once flat/closed). */
   openQty?: number;

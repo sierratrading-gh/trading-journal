@@ -269,9 +269,15 @@ export class LiveIngestService {
 
     if (ins.count > 0) {
       result.accountsAffected = affected.size;
-      // Recompute is idempotent and sub-second per account/day; the poll cadence already
-      // coalesces bursts, so no extra debounce is needed.
-      for (const accountId of affected) await this.reconstruction.recomputeAccount(accountId);
+      // Each account's executions/trades are independent — recompute affected accounts
+      // concurrently (bounded to 8) so a 7-account copy burst finishes in ~1 account's time.
+      const affectedIds = [...affected];
+      const concurrency = 8;
+      for (let i = 0; i < affectedIds.length; i += concurrency) {
+        await Promise.all(
+          affectedIds.slice(i, i + concurrency).map((accountId) => this.reconstruction.recomputeAccount(accountId)),
+        );
+      }
       // Re-derive decision membership for the batch's window: newly-opened trades open
       // at their opening fill's time, so [min, max] of the batch covers them all (fills
       // that merely extend/close an older trade never change its grouping — grouping

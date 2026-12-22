@@ -109,10 +109,53 @@ export class ReconstructionService {
     const trades = reconstructTrades(engineExecs);
     const keptKeys: string[] = [];
 
+    // Load existing trades + execution links for this account in one read so we can skip
+    // writing unchanged historical trades (massive DB I/O + latency win on live fills).
+    const existingRows = await this.prisma.trade.findMany({
+      where: { accountId },
+      select: {
+        id: true,
+        key: true,
+        instrumentId: true,
+        contractSymbol: true,
+        direction: true,
+        status: true,
+        openedAtUtc: true,
+        closedAtUtc: true,
+        qtyTotal: true,
+        openQty: true,
+        avgEntry: true,
+        avgExit: true,
+        pnlPoints: true,
+        pnlTicks: true,
+        grossPnl: true,
+        netPnl: true,
+        hasCommissionData: true,
+        totalCommission: true,
+        totalFees: true,
+        durationSec: true,
+        flipped: true,
+        numExecutions: true,
+        numEntries: true,
+        numExits: true,
+        executionLinks: { select: { executionId: true, ordinal: true }, orderBy: { ordinal: 'asc' } },
+      },
+    });
+    const existingByKey = new Map(existingRows.map((r) => [r.key, r]));
+    const riskIds: string[] = [];
+
     for (const t of trades) {
       keptKeys.push(t.key);
       const instrumentId = instrumentByContract.get(t.contractSymbol)!;
       const data = this.toTradeData(t, instrumentId);
+      const existing = existingByKey.get(t.key);
+
+      if (existing && this.isTradeUnchanged(existing, data, t.executionIds)) {
+        // Still-open trades stay eligible for risk attribution in case a bracket/stop
+        // order event arrived between fills.
+        if (t.status === 'open') riskIds.push(existing.id);
+        continue;
+      }
 
       const trade = await this.prisma.trade.upsert({
         where: { key: t.key },
@@ -120,22 +163,106 @@ export class ReconstructionService {
         update: data,
       });
 
-      await this.prisma.tradeExecution.deleteMany({ where: { tradeId: trade.id } });
-      await this.prisma.tradeExecution.createMany({
-        data: t.executionIds.map((executionId, ordinal) => ({ tradeId: trade.id, executionId, ordinal })),
+      const linksUnchanged =
+        existing != null &&
+        existing.executionLinks.length === t.executionIds.length &&
+        existing.executionLinks.every((l, i) => l.executionId === t.executionIds[i] && l.ordinal === i);
+
+      if (!linksUnchanged) {
+        await this.prisma.tradeExecution.deleteMany({ where: { tradeId: trade.id } });
+        await this.prisma.tradeExecution.createMany({
+          data: t.executionIds.map((executionId, ordinal) => ({ tradeId: trade.id, executionId, ordinal })),
+        });
+      }
+      riskIds.push(trade.id);
+    }
+
+    const deletedKeys = existingRows.filter((r) => !keptKeys.includes(r.key));
+    if (deletedKeys.length > 0) {
+      await this.prisma.trade.deleteMany({
+        where: { accountId, key: { notIn: keptKeys.length > 0 ? keptKeys : ['__none__'] } },
       });
     }
 
-    await this.prisma.trade.deleteMany({
-      where: { accountId, key: { notIn: keptKeys.length > 0 ? keptKeys : ['__none__'] } },
-    });
-
     // R-multiple layer: (re-)attribute initial stop/target/risk and exit type from
-    // order events now that the trades are current. Runs on every recompute so R stays
-    // consistent with netPnl (e.g. after a commission-profile change).
-    await this.attributeRiskForAccount(accountId);
+    // order events only for created/modified/open trades instead of rewriting the
+    // account's entire trade history on every fill.
+    if (riskIds.length > 0) {
+      await this.attributeRiskForAccount(accountId, riskIds);
+    }
 
     return trades.length;
+  }
+
+  /** Compare an existing DB trade row against freshly reconstructed data + execution links. */
+  private isTradeUnchanged(
+    existing: {
+      instrumentId: string;
+      contractSymbol: string;
+      direction: string;
+      status: string;
+      openedAtUtc: Date;
+      closedAtUtc: Date | null;
+      qtyTotal: number;
+      openQty: number;
+      avgEntry: Prisma.Decimal;
+      avgExit: Prisma.Decimal | null;
+      pnlPoints: Prisma.Decimal | null;
+      pnlTicks: Prisma.Decimal | null;
+      grossPnl: Prisma.Decimal | null;
+      netPnl: Prisma.Decimal | null;
+      hasCommissionData: boolean;
+      totalCommission: Prisma.Decimal;
+      totalFees: Prisma.Decimal;
+      durationSec: number | null;
+      flipped: boolean;
+      numExecutions: number;
+      numEntries: number;
+      numExits: number;
+      executionLinks: { executionId: string; ordinal: number }[];
+    },
+    data: Omit<Prisma.TradeUncheckedCreateInput, 'key' | 'accountId'>,
+    executionIds: readonly string[],
+  ): boolean {
+    const numEq = (a: Prisma.Decimal | null, b: unknown, eps = 1e-6): boolean => {
+      const na = decToNum(a);
+      const nb = typeof b === 'number' ? b : b == null ? null : Number(b);
+      if (na === null && nb === null) return true;
+      if (na === null || nb === null) return false;
+      return Math.abs(na - nb) <= eps;
+    };
+    const dateEq = (a: Date | null, b: Date | string | null | undefined): boolean => {
+      const ta = a ? a.getTime() : null;
+      const tb = b instanceof Date ? b.getTime() : b ? new Date(b).getTime() : null;
+      return ta === tb;
+    };
+
+    return (
+      existing.instrumentId === data.instrumentId &&
+      existing.contractSymbol === data.contractSymbol &&
+      existing.direction === data.direction &&
+      existing.status === data.status &&
+      dateEq(existing.openedAtUtc, data.openedAtUtc) &&
+      dateEq(existing.closedAtUtc, data.closedAtUtc) &&
+      existing.qtyTotal === data.qtyTotal &&
+      existing.openQty === data.openQty &&
+      numEq(existing.avgEntry, data.avgEntry) &&
+      numEq(existing.avgExit, data.avgExit) &&
+      numEq(existing.pnlPoints, data.pnlPoints) &&
+      numEq(existing.pnlTicks, data.pnlTicks) &&
+      numEq(existing.grossPnl, data.grossPnl, 1e-2) &&
+      numEq(existing.netPnl, data.netPnl, 1e-2) &&
+      existing.hasCommissionData === data.hasCommissionData &&
+      numEq(existing.totalCommission, data.totalCommission, 1e-2) &&
+      numEq(existing.totalFees, data.totalFees, 1e-2) &&
+      existing.durationSec === (data.durationSec ?? null) &&
+      existing.flipped === data.flipped &&
+      existing.numExecutions === data.numExecutions &&
+      existing.numEntries === data.numEntries &&
+      existing.numExits === data.numExits &&
+      existing.executionLinks.length === executionIds.length &&
+      existing.executionLinks.every((l, i) => l.executionId === executionIds[i] && l.ordinal === i)
+    );
   }
 
   /**

@@ -14,7 +14,7 @@ import urllib.request
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterator, List, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDERS_DIR = ROOT / "providers"
@@ -1097,6 +1097,111 @@ class RemoteConfigAndKeyFileTests(unittest.TestCase):
         runner.send_heartbeat()
         self.assertEqual(len(applied), 2)
         self.assertEqual(applied[-1]["symbolMap"], {"MES": "MES=F"})
+
+    def test_csv_watcher_incremental_tailing_reads_only_appended_rows(self) -> None:
+        state = _MockIngestState(self.API_KEY)
+        with tempfile.TemporaryDirectory() as tmpdir, _mock_urlopen(state) as base_url:
+            watch_dir = Path(tmpdir) / "drop"
+            watch_dir.mkdir()
+            state_file = Path(tmpdir) / "state.json"
+            csv_file = watch_dir / "fills.csv"
+
+            header = "Account,Symbol,Side,Qty,Price,DateTime,OrderID,FillID\n"
+            row1 = "APEX-1,MESZ26,Buy,1,6000.25,2026-12-22T14:30:00Z,ORD1,FILL1\n"
+            csv_file.write_text(header + row1, encoding="utf-8")
+
+            client = JournalIngestClient(api_url=base_url, api_key=self.API_KEY)
+            watcher = csv_watcher_mod.CsvFolderWatcher(
+                client=client, watch_dir=watch_dir, state_file=state_file
+            )
+
+            # First scan reads row1
+            self.assertEqual(watcher.scan_once(), 1)
+            self.assertEqual(len(state.fills_pushed), 1)
+            self.assertEqual(len(state.fills_pushed[0]["fills"]), 1)
+            self.assertEqual(state.fills_pushed[0]["fills"][0]["fillId"], "FILL1")
+
+            # Unchanged scan is a no-op
+            self.assertEqual(watcher.scan_once(), 0)
+            self.assertEqual(len(state.fills_pushed), 1)
+
+            # Append row2 -> incremental seek reads ONLY row2 (not row1 again)
+            row2 = "APEX-2,MESZ26,Buy,1,6000.50,2026-12-22T14:30:00Z,ORD2,FILL2\n"
+            with csv_file.open("a", encoding="utf-8") as fh:
+                fh.write(row2)
+
+            self.assertEqual(watcher.scan_once(), 1)
+            self.assertEqual(len(state.fills_pushed), 2)
+            self.assertEqual(len(state.fills_pushed[1]["fills"]), 1)
+            self.assertEqual(state.fills_pushed[1]["fills"][0]["fillId"], "FILL2")
+
+            # Truncation/rewrite falls back cleanly to full read
+            row3 = "APEX-3,MESZ26,Sell,1,6001.00,2026-12-22T14:31:00Z,ORD3,FILL3\n"
+            csv_file.write_text(header + row3, encoding="utf-8")
+            self.assertEqual(watcher.scan_once(), 1)
+            self.assertEqual(state.fills_pushed[2]["fills"][0]["fillId"], "FILL3")
+
+    def test_dtc_micro_batches_burst_of_seven_accounts_into_single_push(self) -> None:
+        state = _MockIngestState(self.API_KEY)
+        frames: List[Dict[str, Any]] = [
+            {"Type": sc_dtc_mod.LOGON_RESPONSE, "Result": sc_dtc_mod.LOGON_SUCCESS, "ServerName": "TestSC"},
+            {"Type": sc_dtc_mod.TRADE_ACCOUNT_RESPONSE, "TradeAccount": "APEX-1", "MessageNumber": 1, "TotalNumberMessages": 1},
+            {"Type": sc_dtc_mod.ORDER_UPDATE, "RequestID": 2, "NoOrders": 1},
+        ]
+        # 7 copied accounts filling in a tight burst
+        for i in range(1, 8):
+            frames.append(
+                {
+                    "Type": sc_dtc_mod.ORDER_UPDATE,
+                    "TradeAccount": f"APEX-{i}",
+                    "Symbol": "MESZ26",
+                    "ServerOrderID": f"SRV-{i}",
+                    "OrderUpdateReason": sc_dtc_mod.REASON_ORDER_FILLED,
+                    "OrderStatus": sc_dtc_mod.ORDER_STATUS_FILLED,
+                    "BuySell": sc_dtc_mod.BUY_SELL_BUY,
+                    "OrderQuantity": 1,
+                    "FilledQuantity": 1,
+                    "LastFillQuantity": 1,
+                    "LastFillPrice": 6000.25,
+                    "LastFillExecutionID": f"EXEC-{i}",
+                    "LastFillDateTime": 1797949800 + i * 0.01,
+                }
+            )
+
+        class _BurstConn:
+            def __init__(self, msgs: List[Dict[str, Any]], stop_ev: threading.Event) -> None:
+                self._msgs = list(msgs)
+                self._stop = stop_ev
+
+            def connect(self) -> None:
+                pass
+
+            def send_json(self, _payload: Dict[str, Any]) -> None:
+                pass
+
+            def recv_json(self, timeout_sec: float = 1.0) -> Optional[Dict[str, Any]]:
+                if self._msgs:
+                    return self._msgs.pop(0)
+                self._stop.set()
+                return None
+
+            def close(self) -> None:
+                pass
+
+        with _mock_urlopen(state) as base_url:
+            client = JournalIngestClient(api_url=base_url, api_key=self.API_KEY)
+            provider = sc_dtc_mod.SierraChartDtcProvider(
+                client=client,
+                backfill_days=0,
+                batch_idle_sec=0.05,
+                batch_max_sec=0.25,
+            )
+            conn = _BurstConn(frames, provider._stop)
+            provider._run_session(conn)  # type: ignore[arg-type]
+
+            # All 7 copied fills flushed in ONE push_fills call instead of 7 serial POSTs
+            self.assertEqual(len(state.fills_pushed), 1)
+            self.assertEqual(len(state.fills_pushed[0]["fills"]), 7)
 
 
 if __name__ == "__main__":

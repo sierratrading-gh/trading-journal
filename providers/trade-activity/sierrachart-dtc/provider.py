@@ -1030,6 +1030,8 @@ class SierraChartDtcProvider:
         journal_heartbeat_sec: float = 30.0,
         reconnect_min_sec: float = 2.0,
         reconnect_max_sec: float = 30.0,
+        batch_idle_sec: float = 0.08,
+        batch_max_sec: float = 0.25,
         price_scale_mode: str = "auto",
         price_scales: Optional[Dict[str, float]] = None,
         accounts_filter: Optional[Set[str]] = None,
@@ -1054,6 +1056,8 @@ class SierraChartDtcProvider:
         self.journal_heartbeat_sec = max(5.0, float(journal_heartbeat_sec))
         self.reconnect_min_sec = max(0.05, float(reconnect_min_sec))
         self.reconnect_max_sec = max(self.reconnect_min_sec, float(reconnect_max_sec))
+        self.batch_idle_sec = max(0.0, float(batch_idle_sec))
+        self.batch_max_sec = max(self.batch_idle_sec, float(batch_max_sec))
         self.provider_id = provider_id
         self.provider_name = provider_name
         self.source_label = source_label
@@ -1584,6 +1588,31 @@ class SierraChartDtcProvider:
                     raise DtcProtocolError(f"Sierra Chart sent LOGOFF: {msg.get('Reason', '')}")
                 else:
                     self._handle_async_message(msg)
+                    # Micro-batching: drain follow-up frames from a multi-account copy burst
+                    # before making a blocking HTTP POST to Core so all 7 accounts flush together.
+                    if self.batch_idle_sec > 0.0:
+                        burst_deadline = time.monotonic() + self.batch_max_sec
+                        while not self._stop.is_set():
+                            queued = (
+                                len(self._pending_live_fills)
+                                + len(self._pending_backfill_fills)
+                                + len(self._pending_order_events)
+                            )
+                            if queued >= BATCH_CHUNK_SIZE:
+                                break
+                            remaining = burst_deadline - time.monotonic()
+                            if remaining <= 0.0:
+                                break
+                            nxt = conn.recv_json(timeout_sec=min(self.batch_idle_sec, remaining))
+                            if nxt is None:
+                                break
+                            nt = int(nxt.get("Type") or 0)
+                            if nt == HEARTBEAT:
+                                continue
+                            if nt == LOGOFF:
+                                raise DtcProtocolError(f"Sierra Chart sent LOGOFF: {nxt.get('Reason', '')}")
+                            self._handle_async_message(nxt)
+                        now = time.monotonic()
 
             # Periodically send DTC HEARTBEAT so Sierra Chart never drops an idle socket
             if (now - last_dtc_hb) >= self.dtc_heartbeat_sec:

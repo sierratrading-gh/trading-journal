@@ -16,6 +16,12 @@ const COOLDOWN_NAG_DELAYS_MS = [15_000, 30_000, 45_000, 60_000];
 /** Window over which due confidence checks are coalesced (one request, at most one chime). */
 const REMINDER_COALESCE_MS = 500;
 
+/** Coalesce back-to-back SSE query invalidations (e.g. a 7-account copy burst) into one refetch. */
+const INVALIDATION_COALESCE_MS = 100;
+
+/** Suppress duplicate state-alert toasts/notifications firing across copied accounts within this window. */
+const ALERT_TOAST_DEDUP_MS = 5_000;
+
 /**
  * Trade activity older than this is a backlog being caught up on (journal opened
  * mid-session and ingesting the day's fills), not something happening now: its
@@ -39,6 +45,7 @@ interface ServerEvent {
   message?: TranslatableMessage | null;
   // Live trade activity (real-time fills):
   tradeId?: string;
+  decisionId?: string;
   contractSymbol?: string;
   openQty?: number;
   // Cockpit tilt alerts:
@@ -62,6 +69,11 @@ export function useServerEvents(): void {
   // reconnect replaying an alert doesn't restart its minute of nagging).
   const nagTimeouts = useRef<number[]>([]);
   const naggedKeys = useRef<Set<string>>(new Set());
+  // Dedup recent alert toasts/notifications by decision (or type for state alerts).
+  const recentAlertToasts = useRef<Map<string, number>>(new Map());
+  // Coalesced query-key invalidations so a 7-account burst triggers one clean refetch.
+  const pendingInvalidations = useRef<Set<string>>(new Set());
+  const invalidationTimer = useRef<number | null>(null);
 
   // "Rate your entry" reminder (confidence 1–5). The setting is read through a ref so
   // toggling it doesn't tear down and reopen the SSE connection.
@@ -85,6 +97,20 @@ export function useServerEvents(): void {
 
   useEffect(() => {
     const source = new EventSource(eventsUrl);
+
+    const scheduleInvalidate = (...keys: string[]) => {
+      for (const k of keys) pendingInvalidations.current.add(k);
+      if (invalidationTimer.current === null) {
+        invalidationTimer.current = window.setTimeout(() => {
+          invalidationTimer.current = null;
+          const batch = [...pendingInvalidations.current];
+          pendingInvalidations.current.clear();
+          for (const key of batch) {
+            void queryClient.invalidateQueries({ queryKey: [key] });
+          }
+        }, INVALIDATION_COALESCE_MS);
+      }
+    };
 
     /**
      * Check every trade whose window has passed in ONE request and chime at most once:
@@ -152,26 +178,44 @@ export function useServerEvents(): void {
       // Cockpit tilt alert: refresh the live session, toast it, and (if the user granted
       // permission) raise a browser notification so it lands even when the tab's backgrounded.
       if (data.kind === 'cockpit.alert') {
-        void queryClient.invalidateQueries({ queryKey: ['cockpitSession'] });
+        scheduleInvalidate('cockpitSession');
         // Mask the account identifier in the alert text/notification when privacy mode is on.
         const msg = data.message ? maskMessage(data.message) : null;
         const text = msg ? t(messageKey(msg), msg.data) : '';
         // Backlog catch-up: the alert is persisted and shows in the Cockpit list; just
         // don't toast, notify, or sound for it.
         if (text && !isStaleEvent(data.triggeredAt)) {
-          push(data.severity === 'critical' ? 'error' : 'info', text);
-          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            try {
-              new Notification(t('cockpit.notify.title'), { body: text, tag: data.tradeId ?? data.alertType });
-            } catch {
-              // notifications best-effort
+          // Deduplicate across copied accounts: one toast/notification/alarm per decision
+          // (or per alert type within 5s for state-based alerts like consecutive_losses).
+          const nowMs = Date.now();
+          const dedupKey = data.decisionId
+            ? `${data.alertType ?? 'alert'}:dec:${data.decisionId}`
+            : data.tradeId
+              ? `${data.alertType ?? 'alert'}:tr:${data.tradeId}`
+              : `${data.alertType ?? 'alert'}:state`;
+          const lastShown = recentAlertToasts.current.get(dedupKey);
+          const isDuplicateToast =
+            lastShown !== undefined &&
+            (data.decisionId != null || nowMs - lastShown < ALERT_TOAST_DEDUP_MS);
+          if (!isDuplicateToast) {
+            recentAlertToasts.current.set(dedupKey, nowMs);
+            push(data.severity === 'critical' ? 'error' : 'info', text);
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                new Notification(t('cockpit.notify.title'), {
+                  body: text,
+                  tag: data.decisionId ?? data.tradeId ?? data.alertType,
+                });
+              } catch {
+                // notifications best-effort
+              }
             }
           }
           // A broken cooldown gets a full minute of nagging: the distinct alarm now,
           // then alarm + toast every 15s — hard to tune out, by design. Keyed per
-          // offending trade so a replayed/duplicate event doesn't double-nag.
+          // decision (falling back to trade) so a 7-account copy triggers one alarm sequence.
           if (data.alertType === 'cooldown_violation') {
-            const key = data.tradeId ?? `${data.alertType}:${text}`;
+            const key = data.decisionId ?? data.tradeId ?? `${data.alertType}:${text}`;
             if (!naggedKeys.current.has(key)) {
               naggedKeys.current.add(key);
               playCooldownAlarm();
@@ -193,15 +237,7 @@ export function useServerEvents(): void {
       // Refresh the trades list, the open trade's detail, and the calendar, then notify
       // (scale in/out updates refresh silently to avoid toast spam).
       if (data.kind.startsWith('trade.')) {
-        void queryClient.invalidateQueries({ queryKey: ['trades'] });
-        // Invalidate the trade-detail query broadly: a follow-up enrichment event (MFE/MAE
-        // just computed) carries no specific tradeId, and only a mounted detail refetches.
-        void queryClient.invalidateQueries({ queryKey: ['trade'] });
-        void queryClient.invalidateQueries({ queryKey: ['calendarMonth'] });
-        void queryClient.invalidateQueries({ queryKey: ['calendarDay'] });
-        void queryClient.invalidateQueries({ queryKey: ['accounts'] });
-        // The live Cockpit feed + per-account risk state track real-time fills.
-        void queryClient.invalidateQueries({ queryKey: ['cockpitSession'] });
+        scheduleInvalidate('trades', 'trade', 'calendarMonth', 'calendarDay', 'accounts', 'cockpitSession');
         const symbol = data.contractSymbol ?? '';
         if (isStaleEvent(data.triggeredAt)) return;
         if (data.kind === 'trade.opened') {
@@ -265,6 +301,9 @@ export function useServerEvents(): void {
       if (closedSetupFlush.current !== null) window.clearTimeout(closedSetupFlush.current);
       closedSetupFlush.current = null;
       closedSetupIds.current.clear();
+      if (invalidationTimer.current !== null) window.clearTimeout(invalidationTimer.current);
+      invalidationTimer.current = null;
+      pendingInvalidations.current.clear();
     };
   }, [queryClient, push, t, maskMessage]);
 }

@@ -207,9 +207,9 @@ class CsvFolderWatcher:
         self.source_tz = source_tz
         self.price_scale = price_scale
         self.ingest_mode = ingest_mode
-        self.state: Dict[str, Dict[str, int]] = self._load_state()
+        self.state: Dict[str, Dict[str, Any]] = self._load_state()
 
-    def _load_state(self) -> Dict[str, Dict[str, int]]:
+    def _load_state(self) -> Dict[str, Dict[str, Any]]:
         if self.state_file.is_file():
             try:
                 return json.loads(self.state_file.read_text(encoding="utf-8"))
@@ -224,35 +224,88 @@ class CsvFolderWatcher:
         except OSError as exc:
             print(f"[csv-watcher] warning: could not save state file: {exc}", file=sys.stderr)
 
+    def _read_incremental(self, path: Path, size: int, prev: Optional[Dict[str, Any]]) -> tuple[str, int, str]:
+        """Read only newly appended bytes when a file grew; fall back to full read on new/truncated files."""
+        prev_size = int(prev.get("size", -1)) if isinstance(prev, dict) else -1
+        prev_offset = int(prev.get("offset", -1)) if isinstance(prev, dict) else -1
+        prev_header = prev.get("header") if isinstance(prev, dict) else None
+
+        if (
+            isinstance(prev_header, str)
+            and prev_header
+            and 0 < prev_offset <= prev_size < size
+        ):
+            with path.open("rb") as fh:
+                fh.seek(prev_offset)
+                raw = fh.read()
+            new_offset = prev_offset + len(raw)
+            appended = raw.decode("utf-8", errors="replace")
+            if not appended.strip():
+                return "", new_offset, prev_header
+            return f"{prev_header}\n{appended}", new_offset, prev_header
+
+        raw = path.read_bytes()
+        text = raw.decode("utf-8", errors="replace")
+        header = ""
+        for ln in text.splitlines():
+            if ln.strip():
+                header = ln
+                break
+        return text, len(raw), header
+
     def scan_once(self) -> int:
         if not self.watch_dir.is_dir():
             return 0
 
         total_inserted = 0
         changed_state = False
-        files = sorted(
-            p for p in self.watch_dir.iterdir() if p.is_file() and p.suffix.lower() in WATCH_EXTENSIONS
-        )
-        for path in files:
-            st = path.stat()
-            sig = {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
-            if self.state.get(path.name) == sig:
+        # os.scandir() reads size + mtime from the directory entry on Windows without extra stat() syscalls.
+        with os.scandir(self.watch_dir) as it:
+            entries = sorted(
+                (
+                    e
+                    for e in it
+                    if e.is_file(follow_symlinks=False)
+                    and Path(e.name).suffix.lower() in WATCH_EXTENSIONS
+                ),
+                key=lambda e: e.name,
+            )
+
+        for entry in entries:
+            st = entry.stat(follow_symlinks=False)
+            prev = self.state.get(entry.name)
+            if (
+                isinstance(prev, dict)
+                and prev.get("size") == st.st_size
+                and prev.get("mtime_ns") == st.st_mtime_ns
+            ):
                 continue
 
-            content = path.read_text(encoding="utf-8", errors="replace")
-            fills = parse_fills_text(content, source_tz_name=self.source_tz, price_scale=self.price_scale)
+            path = Path(entry.path)
+            content, new_offset, header = self._read_incremental(path, st.st_size, prev)
+            fills = (
+                parse_fills_text(content, source_tz_name=self.source_tz, price_scale=self.price_scale)
+                if content.strip()
+                else []
+            )
             inserted = 0
             for i in range(0, len(fills), BATCH_SIZE):
                 chunk = fills[i : i + BATCH_SIZE]
                 res = self.client.push_fills(source="csv-watcher", fills=chunk, mode=self.ingest_mode)
                 inserted += int(res.get("inserted", 0))
 
-            print(
-                f"[csv-watcher] {path.name}: parsed={len(fills)} inserted={inserted}",
-                file=sys.stderr,
-                flush=True,
-            )
-            self.state[path.name] = sig
+            if fills or inserted:
+                print(
+                    f"[csv-watcher] {entry.name}: parsed={len(fills)} inserted={inserted}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            self.state[entry.name] = {
+                "size": st.st_size,
+                "mtime_ns": st.st_mtime_ns,
+                "offset": new_offset,
+                "header": header,
+            }
             changed_state = True
             total_inserted += inserted
 
@@ -340,6 +393,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print(f"[csv-watcher] watching {watch_dir} -> {client.base_url}", file=sys.stderr, flush=True)
     last_hb = 0.0
+    last_activity = 0.0
     last_detail = f"Watching {watch_dir}"
 
     while not stop:
@@ -347,6 +401,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             inserted = watcher.scan_once()
             if inserted > 0:
+                last_activity = now
                 last_detail = f"Ingested {inserted} new fill(s)"
             if now - last_hb >= 30.0 or inserted > 0:
                 resp = client.heartbeat(
@@ -373,7 +428,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 last_hb = now
             except Exception:
                 pass
-        time.sleep(max(0.5, poll_sec))
+        # Adaptive poll: stay brisk (<= 1s) for 30s after fills arrive so sibling account files
+        # are picked up quickly, then relax back to the configured poll_sec when idle.
+        effective_sleep = min(poll_sec, 1.0) if (now - last_activity) < 30.0 else poll_sec
+        time.sleep(max(0.5, effective_sleep))
 
     return 0
 
