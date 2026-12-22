@@ -35,6 +35,7 @@ PROVIDER_SCRIPTS: Dict[str, Path] = {
     "yahoo": ROOT / "market-data" / "yahoo" / "provider.py",
     "sierrachart-dtc": ROOT / "trade-activity" / "sierrachart-dtc" / "provider.py",
     "csv-watcher": ROOT / "trade-activity" / "csv-watcher" / "provider.py",
+    "broker-sync": ROOT / "trade-activity" / "broker-sync" / "provider.py",
 }
 
 

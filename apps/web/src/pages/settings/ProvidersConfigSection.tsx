@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   BUILTIN_PROVIDER_IDS,
+  getBrokerDescriptor,
   type BuiltinProviderId,
   type ConnectedProviderDto,
+  type CreateBrokerConnectionDto,
   type IngestFillMode,
   type IngestKeyRevealDto,
   type SecretStateDto,
 } from '@trading-journal/shared';
 import { api } from '../../api/client';
-import { useDataProviders } from '../../hooks/queries';
+import { useBrokerConnections, useDataProviders } from '../../hooks/queries';
 import { useFormat } from '../../hooks/useFormat';
 import { useSettings } from '../../state/SettingsContext';
 import { useToast } from '../../state/ToastContext';
+import { BrokerConnectForm } from '../../components/BrokerConnectForm';
 import { InfoTip } from '../../components/InfoTip';
 import { cx } from '../../utils/cx';
 import styles from './ProvidersConfigSection.module.css';
@@ -118,7 +122,9 @@ export function ProvidersConfigSection(): JSX.Element {
               const enabled = pCfg[id].enabled;
               const isOpen = expanded === id;
               const kind =
-                id === 'sierrachart-dtc' || id === 'csv-watcher' ? 'trade-activity' : 'market-data';
+                id === 'sierrachart-dtc' || id === 'csv-watcher' || id === 'broker-sync'
+                  ? 'trade-activity'
+                  : 'market-data';
 
               return (
                 <div key={id} className={styles.providerCard}>
@@ -178,6 +184,7 @@ export function ProvidersConfigSection(): JSX.Element {
                         />
                       )}
                       {id === 'csv-watcher' && <CsvWatcherForm cfg={pCfg['csv-watcher']} />}
+                      {id === 'broker-sync' && <BrokerConnectionsPanel />}
                     </div>
                   )}
                 </div>
@@ -244,7 +251,170 @@ export function ProvidersConfigSection(): JSX.Element {
         </div>
       </div>
 
+      <div className="card">
+        <div className="card-header">
+          <h2>{t('settings.brokers.title')}</h2>
+        </div>
+        <div className="card-body stack">
+          <p className="subtle">{t('settings.brokers.subtitle')}</p>
+          <BrokerConnectionsPanel />
+        </div>
+      </div>
+
       <IngestApiKeyCard />
+    </div>
+  );
+}
+
+function BrokerConnectionsPanel(): JSX.Element {
+  const { t } = useTranslation();
+  const f = useFormat();
+  const { settings } = useSettings();
+  const { push } = useToast();
+  const queryClient = useQueryClient();
+  const connsQuery = useBrokerConnections();
+  const connections = connsQuery.data ?? [];
+
+  const [adding, setAdding] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const refresh = async (): Promise<void> => {
+    await queryClient.invalidateQueries({ queryKey: ['brokerConnections'] });
+  };
+
+  const handleCreate = async (dto: CreateBrokerConnectionDto): Promise<void> => {
+    setBusyId('new');
+    try {
+      await api.createBrokerConnection(dto);
+      await refresh();
+      setAdding(false);
+      push('success', t('settings.brokers.saved'));
+    } catch {
+      push('error', t('common.error'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggle = async (id: string, enabled: boolean): Promise<void> => {
+    setBusyId(id);
+    try {
+      await api.updateBrokerConnection(id, { enabled });
+      await refresh();
+    } catch {
+      push('error', t('common.error'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleTest = async (id: string): Promise<void> => {
+    setBusyId(id);
+    try {
+      const res = await api.testBrokerConnection(id);
+      push(res.ok ? 'success' : 'error', res.message);
+      await refresh();
+    } catch {
+      push('error', t('common.error'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (id: string): Promise<void> => {
+    setBusyId(id);
+    try {
+      await api.deleteBrokerConnection(id);
+      await refresh();
+      push('success', t('settings.brokers.deleted'));
+    } catch {
+      push('error', t('common.error'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="stack">
+      {connections.length === 0 && !adding && (
+        <p className="subtle">{t('settings.brokers.empty')}</p>
+      )}
+
+      {connections.map((conn) => {
+        const desc = getBrokerDescriptor(conn.brokerId);
+        const statusBadge =
+          conn.lastStatus === 'healthy'
+            ? 'badge-success'
+            : conn.lastStatus === 'error'
+              ? 'badge-danger'
+              : 'badge-status';
+        return (
+          <div key={conn.id} className={styles.providerCard}>
+            <div className={styles.providerHeader}>
+              <label className={styles.toggleLabel}>
+                <input
+                  type="checkbox"
+                  checked={conn.enabled}
+                  disabled={busyId === conn.id}
+                  onChange={(e) => void handleToggle(conn.id, e.target.checked)}
+                />
+                <span className={styles.providerTitle}>{conn.label}</span>
+              </label>
+              <span className="badge">{desc?.name ?? conn.brokerId}</span>
+              <span className="badge badge-status">{conn.environment.toUpperCase()}</span>
+              <span className={`badge ${statusBadge}`}>{conn.lastStatus}</span>
+              <span className="spacer" />
+              {conn.lastSyncAt && (
+                <span className="subtle" style={{ fontSize: '0.8rem' }}>
+                  {f.dateTime(conn.lastSyncAt)}
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busyId === conn.id}
+                onClick={() => void handleTest(conn.id)}
+              >
+                {t('settings.brokers.testConnection')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busyId === conn.id}
+                onClick={() => void handleDelete(conn.id)}
+              >
+                {t('actions.delete')}
+              </button>
+            </div>
+            {conn.lastError && (
+              <div className={styles.providerBody}>
+                <span className="subtle" style={{ color: 'var(--danger, #e5534b)', fontSize: '0.82rem' }}>
+                  {conn.lastError}
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {adding ? (
+        <div className={styles.providerCard}>
+          <div className={styles.providerBody}>
+            <BrokerConnectForm
+              defaultTimezone={settings.displayTimezone}
+              busy={busyId === 'new'}
+              onSubmit={handleCreate}
+              onCancel={() => setAdding(false)}
+            />
+          </div>
+        </div>
+      ) : (
+        <div>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setAdding(true)}>
+            {t('settings.brokers.addConnection')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

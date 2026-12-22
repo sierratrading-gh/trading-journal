@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AI_PROVIDERS, LOCALES, type AiProviderId, type Locale, type UpdateSettingsDto } from '@trading-journal/shared';
+import {
+  AI_PROVIDERS,
+  DESKTOP_PLATFORM_CATALOG,
+  LOCALES,
+  getBrokerDescriptor,
+  type AiProviderId,
+  type CreateBrokerConnectionDto,
+  type DesktopPlatformId,
+  type Locale,
+  type UpdateSettingsDto,
+} from '@trading-journal/shared';
 import { api } from '../api/client';
 import { useSettings } from '../state/SettingsContext';
 import { useToast } from '../state/ToastContext';
 import { BRAND_DOMAIN, BRAND_URL, SierraMark } from './BrandMark';
+import { BrokerConnectForm } from './BrokerConnectForm';
 import { cx } from '../utils/cx';
 import styles from './OnboardingWizard.module.css';
 
@@ -19,11 +31,18 @@ const COMMON_TIMEZONES = [
 ];
 
 type MarketDataPreset = 'databento+yahoo' | 'databento-delayed' | 'yahoo' | 'databento-live' | 'custom';
-type TradeActivityPreset = 'manual' | 'sierrachart-dtc' | 'csv-watcher' | 'custom';
+type TradeActivityPreset =
+  | 'broker-sync'
+  | 'sierrachart-dtc'
+  | 'desktop-platform'
+  | 'manual'
+  | 'csv-watcher'
+  | 'custom';
 type AiChoice = AiProviderId | 'none';
 
 export function OnboardingWizard(): JSX.Element | null {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const { settings, loaded, onboardingOpen, closeOnboarding, update } = useSettings();
   const { push } = useToast();
 
@@ -43,6 +62,8 @@ export function OnboardingWizard(): JSX.Element | null {
 
   // Step 3 — Trade activity
   const [taPreset, setTaPreset] = useState<TradeActivityPreset>('manual');
+  const [stagedBrokers, setStagedBrokers] = useState<CreateBrokerConnectionDto[]>([]);
+  const [desktopPlatform, setDesktopPlatform] = useState<DesktopPlatformId>('ninjatrader');
   const [dtcHost, setDtcHost] = useState(settings.providers['sierrachart-dtc'].dtcHost);
   const [dtcPort, setDtcPort] = useState(String(settings.providers['sierrachart-dtc'].dtcPort));
   const [dtcBackfill, setDtcBackfill] = useState(String(settings.providers['sierrachart-dtc'].backfillDays));
@@ -79,8 +100,10 @@ export function OnboardingWizard(): JSX.Element | null {
     else if (p['databento-delayed'].enabled) setMdPreset('databento-delayed');
     else if (p.yahoo.enabled) setMdPreset('yahoo');
 
-    if (p['sierrachart-dtc'].enabled) setTaPreset('sierrachart-dtc');
+    if (p['broker-sync'].enabled) setTaPreset('broker-sync');
+    else if (p['sierrachart-dtc'].enabled) setTaPreset('sierrachart-dtc');
     else if (p['csv-watcher'].enabled) setTaPreset('csv-watcher');
+    setStagedBrokers([]);
 
     setDtcHost(p['sierrachart-dtc'].dtcHost);
     setDtcPort(String(p['sierrachart-dtc'].dtcPort));
@@ -101,7 +124,7 @@ export function OnboardingWizard(): JSX.Element | null {
   }, [visible]);
 
   useEffect(() => {
-    if (visible && (taPreset === 'custom' || mdPreset === 'custom') && ingestKey === null) {
+    if (visible && (taPreset === 'custom' || taPreset === 'desktop-platform' || mdPreset === 'custom') && ingestKey === null) {
       void api
         .getIngestKey()
         .then((res) => setIngestKey(res.ingestApiKey))
@@ -152,6 +175,9 @@ export function OnboardingWizard(): JSX.Element | null {
             enabled: taPreset === 'csv-watcher',
             sourceTz: csvTz.trim() || 'UTC',
           },
+          'broker-sync': {
+            enabled: taPreset === 'broker-sync' || stagedBrokers.length > 0,
+          },
           ...(needsDatabento && databentoKey.trim() ? { databentoApiKey: databentoKey.trim() } : {}),
           ...(taPreset === 'sierrachart-dtc' && dtcPassword.trim()
             ? { sierrachartDtcPassword: dtcPassword.trim() }
@@ -182,6 +208,12 @@ export function OnboardingWizard(): JSX.Element | null {
       }
 
       await update(patch);
+      for (const staged of stagedBrokers) {
+        await api.createBrokerConnection(staged);
+      }
+      if (stagedBrokers.length > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['brokerConnections'] });
+      }
       push('success', t('onboarding.completed'));
       closeOnboarding();
     } catch {
@@ -383,7 +415,16 @@ export function OnboardingWizard(): JSX.Element | null {
             <>
               <p className="subtle">{t('onboarding.tradeActivity.subtitle')}</p>
               <div className={styles.choiceGrid}>
-                {(['manual', 'sierrachart-dtc', 'csv-watcher', 'custom'] as const).map((id) => (
+                {(
+                  [
+                    'broker-sync',
+                    'sierrachart-dtc',
+                    'desktop-platform',
+                    'manual',
+                    'csv-watcher',
+                    'custom',
+                  ] as const
+                ).map((id) => (
                   <button
                     key={id}
                     type="button"
@@ -395,6 +436,87 @@ export function OnboardingWizard(): JSX.Element | null {
                   </button>
                 ))}
               </div>
+
+              {taPreset === 'broker-sync' && (
+                <div className="stack" style={{ gap: '10px' }}>
+                  {stagedBrokers.length > 0 && (
+                    <div className="stack" style={{ gap: '6px' }}>
+                      <strong style={{ fontSize: '0.85rem' }}>{t('onboarding.ta.brokerSync.stagedTitle')}</strong>
+                      {stagedBrokers.map((b, idx) => (
+                        <div key={`${b.brokerId}-${idx}`} className="row" style={{ gap: '8px', alignItems: 'center' }}>
+                          <span className="badge badge-success">
+                            {b.label || getBrokerDescriptor(b.brokerId)?.name || b.brokerId}
+                          </span>
+                          <span className="subtle" style={{ fontSize: '0.8rem' }}>
+                            {(b.environment || 'live').toUpperCase()}
+                          </span>
+                          <span className="spacer" />
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setStagedBrokers((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            {t('actions.delete')}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <BrokerConnectForm
+                    defaultTimezone={timezone}
+                    submitLabel={t('onboarding.ta.brokerSync.stageButton')}
+                    onSubmit={(dto) => {
+                      setStagedBrokers((prev) => [...prev, dto]);
+                      push('success', t('onboarding.ta.brokerSync.stagedToast', { name: dto.label || dto.brokerId }));
+                    }}
+                  />
+                </div>
+              )}
+
+              {taPreset === 'desktop-platform' && (
+                <div className="stack" style={{ gap: '10px' }}>
+                  <div className="field">
+                    <label htmlFor="ob-desktop-plat">{t('onboarding.ta.desktop.selectPlatform')}</label>
+                    <select
+                      id="ob-desktop-plat"
+                      className="input"
+                      value={desktopPlatform}
+                      onChange={(e) => setDesktopPlatform(e.target.value as DesktopPlatformId)}
+                    >
+                      {DESKTOP_PLATFORM_CATALOG.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.language})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {(() => {
+                    const plat = DESKTOP_PLATFORM_CATALOG.find((p) => p.id === desktopPlatform)!;
+                    return (
+                      <ol className="subtle" style={{ margin: 0, paddingLeft: '18px', fontSize: '0.84rem' }}>
+                        {plat.steps.map((s) => (
+                          <li key={s} style={{ marginBottom: '4px' }}>
+                            {s}
+                          </li>
+                        ))}
+                      </ol>
+                    );
+                  })()}
+                  {ingestKey && (
+                    <div className="field">
+                      <label>{t('settings.providers.externalKeyTitle')}</label>
+                      <div className="row" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                        <code style={{ flex: 1, wordBreak: 'break-all', fontSize: '0.8rem' }}>
+                          INGEST_API_KEY=&quot;{ingestKey}&quot;
+                        </code>
+                        <button type="button" className="btn btn-sm" onClick={() => void copyIngestKey()}>
+                          {t('settings.providers.copyKey')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {taPreset === 'sierrachart-dtc' && (
                 <>

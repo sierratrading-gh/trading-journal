@@ -1,5 +1,10 @@
 import type {
   AccountDto,
+  BrokerConnectionDto,
+  CreateBrokerConnectionDto,
+  TestBrokerConnectionDraftDto,
+  TestBrokerConnectionResultDto,
+  UpdateBrokerConnectionDto,
   AiAnalysisDto,
   AiAnalyzeRequest,
   AiConversationDto,
@@ -610,6 +615,27 @@ export const api = {
     request<AiAnalysisDto[]>(`/ai/analyses?${new URLSearchParams({ scopeType, scopeKey }).toString()}`),
   getAiConversations: (scopeType: AiScopeType, scopeKey: string) =>
     request<AiConversationDto[]>(`/ai/conversations?${new URLSearchParams({ scopeType, scopeKey }).toString()}`),
+
+  // --- Broker Connections (live trade-activity sync) -------------------------
+  listBrokerConnections: () => request<BrokerConnectionDto[]>('/brokers/connections'),
+  createBrokerConnection: (body: CreateBrokerConnectionDto) =>
+    request<BrokerConnectionDto>('/brokers/connections', { method: 'POST', body: JSON.stringify(body) }),
+  updateBrokerConnection: (id: string, body: UpdateBrokerConnectionDto) =>
+    request<BrokerConnectionDto>(`/brokers/connections/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteBrokerConnection: (id: string) =>
+    request<void>(`/brokers/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testBrokerConnection: (id: string) =>
+    request<TestBrokerConnectionResultDto>(`/brokers/connections/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    }),
+  testBrokerConnectionDraft: (body: TestBrokerConnectionDraftDto) =>
+    request<TestBrokerConnectionResultDto>('/brokers/connections/test-draft', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
 
 /** URL of the SSE stream (relative → flows through the dev proxy). */

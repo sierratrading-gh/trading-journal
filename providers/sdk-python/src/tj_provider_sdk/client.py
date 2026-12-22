@@ -231,6 +231,37 @@ class JournalIngestClient:
             payload={"source": source, "events": events},
         )
 
+    def get_broker_connections(self) -> List[Dict[str, Any]]:
+        """Fetch enabled broker connections with decrypted credentials for `broker-sync`."""
+        res = self._request_json("GET", "/api/ingest/broker-connections")
+        return list(res or [])
+
+    def update_broker_connection_state(
+        self,
+        connection_id: str,
+        status: Optional[str] = None,
+        error: Optional[str] = None,
+        last_sync_at: Optional[str] = None,
+        cursor: Optional[Dict[str, Any]] = None,
+        rotated_credentials: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {}
+        if status is not None:
+            payload["status"] = status
+        if error is not None:
+            payload["error"] = error
+        if last_sync_at is not None:
+            payload["lastSyncAt"] = last_sync_at
+        if cursor is not None:
+            payload["cursor"] = cursor
+        if rotated_credentials:
+            payload["rotatedCredentials"] = rotated_credentials
+        return self._request_json(
+            "POST",
+            f"/api/ingest/broker-connections/{urllib.parse.quote(connection_id, safe='')}/state",
+            payload=payload,
+        )
+
     def iter_sse_events(self, read_timeout_sec: float = 65.0) -> Iterator[Dict[str, Any]]:
         """Stream real-time demand frames from `GET /api/ingest/stream` (SSE)."""
         url = f"{self.base_url}/api/ingest/stream"

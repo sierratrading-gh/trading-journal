@@ -249,6 +249,14 @@ export const useUpcomingEconEvents = (limit = 10, highOnly = true, enabled = tru
 export const useDayTypeStatus = () =>
   useQuery({ queryKey: ['dayTypeStatus'], queryFn: api.dayTypeStatus });
 
+/** Live broker/exchange connections managed in Settings → Data and Setup Wizard. */
+export const useBrokerConnections = () =>
+  useQuery({
+    queryKey: ['brokerConnections'],
+    queryFn: api.listBrokerConnections,
+    refetchInterval: 15_000,
+  });
+
 /** Imports list — polls while any batch is still processing (SSE is the primary signal). */
 export const useImports = () =>
   useQuery({
