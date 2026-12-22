@@ -17,6 +17,7 @@ import type {
   AnalyticsSummaryDto,
   BreakdownDimension,
   CrossMatrixDto,
+  LocalLlmCheckDto,
   RollingTrendsResult,
   TradeScatterDto,
   BulkSetTradeRiskDto,
@@ -637,6 +638,10 @@ export const api = {
     request<AiAnalysisDto[]>(`/ai/analyses?${new URLSearchParams({ scopeType, scopeKey }).toString()}`),
   getAiConversations: (scopeType: AiScopeType, scopeKey: string) =>
     request<AiConversationDto[]>(`/ai/conversations?${new URLSearchParams({ scopeType, scopeKey }).toString()}`),
+  checkLocalLlm: (baseUrl?: string) => {
+    const q = baseUrl ? `?${new URLSearchParams({ baseUrl }).toString()}` : '';
+    return request<LocalLlmCheckDto>(`/ai/local/check${q}`);
+  },
 
   // --- Broker Connections (live trade-activity sync) -------------------------
   listBrokerConnections: () => request<BrokerConnectionDto[]>('/brokers/connections'),

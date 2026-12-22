@@ -109,7 +109,7 @@ export async function* streamChatCompletions(
       res = await fetch(opts.url, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${opts.apiKey}`,
+          ...(opts.apiKey.trim() ? { Authorization: `Bearer ${opts.apiKey.trim()}` } : {}),
           'Content-Type': 'application/json',
           ...opts.extraHeaders,
         },

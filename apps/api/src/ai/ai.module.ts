@@ -14,6 +14,7 @@ import { AiService } from './ai.service';
 import { AiContextService } from './context/ai-context.service';
 import { AiToolsService } from './tools/ai-tools.service';
 import { AnthropicProvider } from './providers/anthropic.provider';
+import { LocalOpenAiProvider } from './providers/local.provider';
 import { OpenAiProvider } from './providers/openai.provider';
 import { OpenRouterProvider } from './providers/openrouter.provider';
 import { AiProviderRouter } from './providers/ai-provider-router';
@@ -30,6 +31,7 @@ import { AI_PROVIDER } from './providers/ai-provider.interface';
     AnthropicProvider,
     OpenRouterProvider,
     OpenAiProvider,
+    LocalOpenAiProvider,
     AiProviderRouter,
     {
       provide: AI_PROVIDER,

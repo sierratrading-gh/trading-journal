@@ -77,6 +77,7 @@ export function OnboardingWizard(): JSX.Element | null {
   // Step 4 — AI assistant
   const [aiChoice, setAiChoice] = useState<AiChoice>('openrouter');
   const [aiKey, setAiKey] = useState('');
+  const [localBaseUrl, setLocalBaseUrl] = useState(settings.ai.localBaseUrl || 'http://127.0.0.1:11434/v1');
 
   // Step 5 — Journaling & discipline defaults
   const [requireStrategyTag, setRequireStrategyTag] = useState(settings.cockpit.requireStrategyTag);
@@ -204,6 +205,12 @@ export function OnboardingWizard(): JSX.Element | null {
           ...(aiChoice === 'openrouter' && aiKey.trim() ? { openRouterApiKey: aiKey.trim() } : {}),
           ...(aiChoice === 'anthropic' && aiKey.trim() ? { anthropicApiKey: aiKey.trim() } : {}),
           ...(aiChoice === 'openai' && aiKey.trim() ? { openAiApiKey: aiKey.trim() } : {}),
+          ...(aiChoice === 'local'
+            ? {
+                localBaseUrl: localBaseUrl.trim() || 'http://127.0.0.1:11434/v1',
+                ...(aiKey.trim() ? { localApiKey: aiKey.trim() } : {}),
+              }
+            : {}),
         };
       }
 
@@ -648,7 +655,24 @@ export function OnboardingWizard(): JSX.Element | null {
                 ))}
               </div>
 
-              {aiChoice !== 'none' && (
+              {aiChoice === 'local' ? (
+                <div className="stack" style={{ gap: '8px' }}>
+                  <p className="subtle" style={{ fontSize: '0.82rem' }}>
+                    {t('settings.ai.local.disclaimer')}
+                  </p>
+                  <div className="field">
+                    <label htmlFor="ob-local-url">{t('settings.ai.local.baseUrl')}</label>
+                    <input
+                      id="ob-local-url"
+                      className="input"
+                      value={localBaseUrl}
+                      onChange={(e) => setLocalBaseUrl(e.target.value)}
+                      placeholder="http://127.0.0.1:11434/v1"
+                    />
+                    <p className="subtle">{t('settings.ai.local.dockerHint')}</p>
+                  </div>
+                </div>
+              ) : aiChoice !== 'none' && (
                 <div className="field">
                   <label htmlFor="ob-ai-key">
                     {aiChoice === 'openrouter'

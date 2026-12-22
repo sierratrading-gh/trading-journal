@@ -9,6 +9,7 @@ import type {
   AiProviderStreamEvent,
 } from './ai-provider.interface';
 import { AnthropicProvider } from './anthropic.provider';
+import { LocalOpenAiProvider } from './local.provider';
 import { OpenAiProvider } from './openai.provider';
 import { OpenRouterProvider } from './openrouter.provider';
 
@@ -24,11 +25,13 @@ export class AiProviderRouter implements AiProvider {
     private readonly anthropic: AnthropicProvider,
     private readonly openrouter: OpenRouterProvider,
     private readonly openai: OpenAiProvider,
+    private readonly local: LocalOpenAiProvider,
   ) {}
 
   private get active(): AiProvider {
     if (this.config.aiProvider === 'anthropic') return this.anthropic;
     if (this.config.aiProvider === 'openai') return this.openai;
+    if (this.config.aiProvider === 'local') return this.local;
     return this.openrouter;
   }
 
@@ -62,6 +65,10 @@ export class AiProviderRouter implements AiProvider {
       openai: {
         defaultModel: this.openai.builtInDefaultModel(),
         models: this.openai.availableModels(),
+      },
+      local: {
+        defaultModel: this.local.builtInDefaultModel(),
+        models: this.local.availableModels(),
       },
     };
   }

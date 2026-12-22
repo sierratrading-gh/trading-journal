@@ -77,6 +77,7 @@ function initialSettings(): SettingsDto {
       anthropicApiKey: EMPTY_SECRET_STATE,
       openRouterApiKey: EMPTY_SECRET_STATE,
       openAiApiKey: EMPTY_SECRET_STATE,
+      localApiKey: EMPTY_SECRET_STATE,
     },
     voice: DEFAULT_VOICE_CONFIG,
     marketData: DEFAULT_MARKET_DATA_CONFIG,

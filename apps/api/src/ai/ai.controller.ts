@@ -9,8 +9,10 @@ import {
   type AiScopeType,
   type AiStreamEvent,
   type AiTagSuggestionDto,
+  type LocalLlmCheckDto,
 } from '@trading-journal/shared';
 import { AiService } from './ai.service';
+import { LocalOpenAiProvider } from './providers/local.provider';
 import { AppException } from '../common/app-error';
 
 const SCOPE_VALUES = [...AI_SCOPE_TYPES];
@@ -51,12 +53,21 @@ class SuggestTagsBody {
 
 @Controller('ai')
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(
+    private readonly ai: AiService,
+    private readonly localProvider: LocalOpenAiProvider,
+  ) {}
 
   /** The active provider's selectable models + default (for the model picker). */
   @Get('models')
   models(): AiModelsDto {
     return this.ai.models();
+  }
+
+  /** Hardware, Docker-networking, and server-reachability preflight check for local LLMs. */
+  @Get('local/check')
+  checkLocal(@Query('baseUrl') baseUrl?: string): Promise<LocalLlmCheckDto> {
+    return this.localProvider.checkEnvironment(baseUrl);
   }
 
   /** Run (or return the latest cached) analysis for a scope; `force` re-runs. */

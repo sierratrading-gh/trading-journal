@@ -46,6 +46,8 @@ services:
     #           count: 1
     #           capabilities: [gpu]
     restart: unless-stopped
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     depends_on:
       db:
         condition: service_healthy
@@ -94,6 +96,8 @@ services:
       context: .
       dockerfile: providers/Dockerfile
     restart: unless-stopped
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     depends_on:
       app:
         condition: service_healthy

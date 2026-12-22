@@ -9,8 +9,29 @@ import { DEFAULT_STT_REPLACEMENTS } from './voice-replacements';
  * objects or returned in plaintext on browser endpoints — see {@link SecretStateDto}.
  */
 
-export const AI_PROVIDERS = ['openrouter', 'anthropic', 'openai'] as const;
+export const AI_PROVIDERS = ['openrouter', 'anthropic', 'openai', 'local'] as const;
 export type AiProviderId = (typeof AI_PROVIDERS)[number];
+
+export const DEFAULT_LOCAL_AI_URL = 'http://127.0.0.1:11434/v1';
+export const DOCKER_LOCAL_AI_URL = 'http://host.docker.internal:11434/v1';
+
+export type LocalHardwareTier = 'insufficient' | 'lightweight' | 'midrange' | 'high';
+
+export interface LocalLlmCheckDto {
+  inDocker: boolean;
+  recommendedBaseUrl: string;
+  totalRamGb: number;
+  freeRamGb: number;
+  cpuCores: number;
+  gpuName: string | null;
+  gpuVramGb: number | null;
+  hardwareTier: LocalHardwareTier;
+  warnings: string[];
+  reachable: boolean;
+  probeUrl: string;
+  probeError: string | null;
+  discoveredModels: string[];
+}
 
 export const DEFAULT_STT_MODEL = 'nemo-parakeet-tdt-0.6b-v3';
 
@@ -89,6 +110,10 @@ export interface AiRuntimeConfig {
   modelPreflight: string;
   /** Maximum number of trade screenshots attached to an AI analysis (0..20). */
   maxScreenshots: number;
+  /** OpenAI-compatible base URL for Ollama / LM Studio / vLLM (e.g. http://127.0.0.1:11434/v1). */
+  localBaseUrl: string;
+  /** Whether the selected local model accepts multimodal image inputs (disabled by default for safety). */
+  localVision: boolean;
 }
 
 export const DEFAULT_AI_CONFIG: AiRuntimeConfig = {
@@ -96,12 +121,15 @@ export const DEFAULT_AI_CONFIG: AiRuntimeConfig = {
   model: '',
   modelPreflight: '',
   maxScreenshots: 6,
+  localBaseUrl: DEFAULT_LOCAL_AI_URL,
+  localVision: false,
 };
 
 export interface AiSettingsDto extends AiRuntimeConfig {
   anthropicApiKey: SecretStateDto;
   openRouterApiKey: SecretStateDto;
   openAiApiKey: SecretStateDto;
+  localApiKey: SecretStateDto;
 }
 
 export interface UpdateAiSettingsDto {
@@ -109,10 +137,13 @@ export interface UpdateAiSettingsDto {
   model?: string;
   modelPreflight?: string;
   maxScreenshots?: number;
+  localBaseUrl?: string;
+  localVision?: boolean;
   /** Non-empty string sets/replaces the key; empty string or null clears it; undefined leaves unchanged. */
   anthropicApiKey?: string | null;
   openRouterApiKey?: string | null;
   openAiApiKey?: string | null;
+  localApiKey?: string | null;
 }
 
 // --- Voice notes (STT) & Text-to-speech (TTS) -------------------------------
@@ -364,6 +395,8 @@ export function mergeAiConfig(base: AiRuntimeConfig, override: unknown): AiRunti
     model: cleanStr(o.model, base.model, 160),
     modelPreflight: cleanStr(o.modelPreflight, base.modelPreflight, 160),
     maxScreenshots: Math.round(clampNum(o.maxScreenshots, 0, 20, base.maxScreenshots)),
+    localBaseUrl: cleanStr(o.localBaseUrl, base.localBaseUrl, 256) || DEFAULT_LOCAL_AI_URL,
+    localVision: clampBool(o.localVision, base.localVision),
   };
 }
 

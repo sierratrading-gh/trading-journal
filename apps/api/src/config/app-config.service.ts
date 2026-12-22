@@ -47,6 +47,7 @@ export const SECRET_KEYS = {
   anthropicApiKey: 'secret.anthropicApiKey',
   openRouterApiKey: 'secret.openRouterApiKey',
   openAiApiKey: 'secret.openAiApiKey',
+  localApiKey: 'secret.localApiKey',
   databentoApiKey: 'secret.databentoApiKey',
   sierrachartDtcPassword: 'secret.sierrachartDtcPassword',
 } as const;
@@ -92,6 +93,7 @@ export class AppConfigService implements OnModuleInit {
     anthropicApiKey: '',
     openRouterApiKey: '',
     openAiApiKey: '',
+    localApiKey: '',
     databentoApiKey: '',
     sierrachartDtcPassword: '',
   };
@@ -340,6 +342,18 @@ export class AppConfigService implements OnModuleInit {
     return this.secretsState.openAiApiKey;
   }
 
+  get localAiApiKey(): string {
+    return this.secretsState.localApiKey;
+  }
+
+  get localAiBaseUrl(): string {
+    return this.aiState.localBaseUrl;
+  }
+
+  get localAiVision(): boolean {
+    return this.aiState.localVision;
+  }
+
   get aiModel(): string {
     return this.aiState.model;
   }
@@ -354,6 +368,9 @@ export class AppConfigService implements OnModuleInit {
 
   /** True when the active provider has a key (so the UI can show AI affordances). */
   get aiConfigured(): boolean {
+    if (this.aiProvider === 'local') {
+      return this.localAiBaseUrl.trim().length > 0;
+    }
     const key =
       this.aiProvider === 'openrouter'
         ? this.openRouterApiKey
@@ -369,6 +386,7 @@ export class AppConfigService implements OnModuleInit {
       anthropicApiKey: this.secretState('anthropicApiKey'),
       openRouterApiKey: this.secretState('openRouterApiKey'),
       openAiApiKey: this.secretState('openAiApiKey'),
+      localApiKey: this.secretState('localApiKey'),
     };
   }
 
@@ -551,6 +569,9 @@ export class AppConfigService implements OnModuleInit {
     }
     if (dto.openAiApiKey !== undefined) {
       await this.writeSecret('openAiApiKey', dto.openAiApiKey);
+    }
+    if (dto.localApiKey !== undefined) {
+      await this.writeSecret('localApiKey', dto.localApiKey);
     }
   }
 

@@ -17,6 +17,7 @@ import {
 import { AiProviderRouter } from '../src/ai/providers/ai-provider-router';
 import { AnthropicProvider } from '../src/ai/providers/anthropic.provider';
 import { OpenAiProvider } from '../src/ai/providers/openai.provider';
+import { LocalOpenAiProvider } from '../src/ai/providers/local.provider';
 import { OpenRouterProvider } from '../src/ai/providers/openrouter.provider';
 import { EconCalendarService } from '../src/econ-calendar/econ-calendar.service';
 import type { SettingsService } from '../src/settings/settings.service';
@@ -183,6 +184,7 @@ describe('AppConfigService DB-backed runtime config & secret isolation', () => {
         new AnthropicProvider(cfg),
         new OpenRouterProvider(cfg),
         new OpenAiProvider(cfg),
+        new LocalOpenAiProvider(cfg),
       );
 
       expect(router.name).toBe('openrouter');
@@ -198,6 +200,7 @@ describe('AppConfigService DB-backed runtime config & secret isolation', () => {
       expect(router.catalog().anthropic.models.length).toBeGreaterThan(0);
       expect(router.catalog().openrouter.models.length).toBeGreaterThan(0);
       expect(router.catalog().openai.models.length).toBeGreaterThan(0);
+      expect(router.catalog().local.models.length).toBeGreaterThan(0);
 
       await cfg.updateAiSettings({ provider: 'openai' });
       expect(router.name).toBe('openai');
