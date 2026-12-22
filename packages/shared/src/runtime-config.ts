@@ -26,6 +26,7 @@ export const BUILTIN_PROVIDER_IDS = [
   'yahoo',
   'sierrachart-dtc',
   'csv-watcher',
+  'broker-sync',
 ] as const;
 export type BuiltinProviderId = (typeof BUILTIN_PROVIDER_IDS)[number];
 
@@ -210,12 +211,18 @@ export interface CsvWatcherConfig {
   pollSec: number;
 }
 
+export interface BrokerSyncProviderConfig {
+  enabled: boolean;
+  defaultPollSec: number;
+}
+
 export interface ProvidersRuntimeConfig {
   'databento-delayed': DatabentoProviderConfig;
   'databento-live': DatabentoProviderConfig;
   yahoo: YahooProviderConfig;
   'sierrachart-dtc': SierraChartDtcConfig;
   'csv-watcher': CsvWatcherConfig;
+  'broker-sync': BrokerSyncProviderConfig;
 }
 
 export const DEFAULT_PROVIDERS_CONFIG: ProvidersRuntimeConfig = {
@@ -256,6 +263,10 @@ export const DEFAULT_PROVIDERS_CONFIG: ProvidersRuntimeConfig = {
     ingestMode: 'backfill',
     pollSec: 5,
   },
+  'broker-sync': {
+    enabled: false,
+    defaultPollSec: 30,
+  },
 };
 
 export interface ProvidersSettingsDto extends ProvidersRuntimeConfig {
@@ -271,6 +282,7 @@ export interface UpdateProvidersSettingsDto {
   yahoo?: Partial<YahooProviderConfig>;
   'sierrachart-dtc'?: Partial<SierraChartDtcConfig>;
   'csv-watcher'?: Partial<CsvWatcherConfig>;
+  'broker-sync'?: Partial<BrokerSyncProviderConfig>;
 }
 
 // --- Ingest remote-config & manifest DTOs (authenticated `/api/ingest/*`) ---
@@ -487,6 +499,17 @@ function mergeCsvWatcherConfig(base: CsvWatcherConfig, override: unknown): CsvWa
   };
 }
 
+function mergeBrokerSyncConfig(
+  base: BrokerSyncProviderConfig,
+  override: unknown,
+): BrokerSyncProviderConfig {
+  const o = (override ?? {}) as Partial<Record<keyof BrokerSyncProviderConfig, unknown>>;
+  return {
+    enabled: clampBool(o.enabled, base.enabled),
+    defaultPollSec: Math.round(clampNum(o.defaultPollSec, 5, 3600, base.defaultPollSec)),
+  };
+}
+
 export function mergeProvidersConfig(
   base: ProvidersRuntimeConfig,
   override: unknown,
@@ -498,6 +521,7 @@ export function mergeProvidersConfig(
     yahoo: mergeYahooConfig(base.yahoo, o.yahoo),
     'sierrachart-dtc': mergeSierraChartDtcConfig(base['sierrachart-dtc'], o['sierrachart-dtc']),
     'csv-watcher': mergeCsvWatcherConfig(base['csv-watcher'], o['csv-watcher']),
+    'broker-sync': mergeBrokerSyncConfig(base['broker-sync'], o['broker-sync']),
   };
 }
 

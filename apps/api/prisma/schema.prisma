@@ -169,6 +169,7 @@ model CommissionRate {
 model Instrument {
   id               String  @id @default(cuid())
   symbolRoot       String  @unique
+  assetClass       String  @default("futures")
   databentoDataset String
   pointValue       Decimal @db.Decimal(12, 4)
   tickSize         Decimal @db.Decimal(12, 8)
@@ -1205,4 +1206,30 @@ model DayType {
 
   @@index([structure])
   @@map("day_type")
+}
+
+// Encrypted read-only broker / exchange connection used by the managed `broker-sync`
+// trade-activity provider. Multiple connections per broker are supported (e.g. separate
+// prop-firm logins or live + paper accounts). Credentials are encrypted at rest using
+// the application's AES-256-GCM key and never returned in plaintext to browser routes.
+model BrokerConnection {
+  id                   String    @id @default(cuid())
+  brokerId             String
+  label                String
+  enabled              Boolean   @default(true)
+  environment          String    @default("live")
+  statementTimezone    String    @default("UTC")
+  pollIntervalSec      Int       @default(30)
+  backfillDays         Int       @default(30)
+  encryptedCredentials Json
+  cursorJson           Json?
+  lastSyncAt           DateTime? @db.Timestamptz(3)
+  lastStatus           String    @default("idle")
+  lastError            String?
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([brokerId])
+  @@index([enabled])
+  @@map("broker_connection")
 }

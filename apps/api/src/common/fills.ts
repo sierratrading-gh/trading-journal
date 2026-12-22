@@ -1,4 +1,4 @@
-import type { Side } from '@trading-journal/shared';
+import type { AssetClass, Side } from '@trading-journal/shared';
 
 /**
  * A normalized execution (one fill) arriving from any execution source — the
@@ -27,6 +27,8 @@ export interface NormalizedFill {
   fillId?: string;
   /** Legacy single-column external id (fallback dedup). */
   externalId?: string;
+  /** Optional asset class hint (non-futures symbols auto-register cleanly with pointValue=1). */
+  assetClass?: AssetClass;
   /**
    * Optional monotonic tie-break for fills sharing an exact timestamp (the engine sorts
    * by execTimeUtc, then seq, then id). Producers that know fill order should set it; the

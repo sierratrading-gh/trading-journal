@@ -31,6 +31,7 @@ import { DayTypeModule } from './day-type/day-type.module';
 import { PlaybooksModule } from './playbooks/playbooks.module';
 import { MissedTradesModule } from './missed-trades/missed-trades.module';
 import { IngestModule } from './ingest/ingest.module';
+import { BrokersModule } from './brokers/brokers.module';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { IngestModule } from './ingest/ingest.module';
     PlaybooksModule,
     MissedTradesModule,
     IngestModule,
+    BrokersModule,
   ],
   controllers: [AppController],
 })

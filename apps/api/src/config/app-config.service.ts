@@ -524,6 +524,15 @@ export class AppConfigService implements OnModuleInit {
           },
         };
       }
+      case 'broker-sync': {
+        const cfg = this.providersState['broker-sync'];
+        return {
+          enabled: cfg.enabled,
+          config: {
+            defaultPollSec: cfg.defaultPollSec,
+          },
+        };
+      }
     }
   }
 
@@ -585,6 +594,26 @@ export class AppConfigService implements OnModuleInit {
       }
     }
     return changed;
+  }
+
+  /** Encrypt an arbitrary string secret with the app's AES-256-GCM key. */
+  encryptValue(plaintext: string): Prisma.InputJsonValue {
+    this.ensureBootstrapKeys();
+    return encryptSecret(plaintext, this.encryptionKey!) as unknown as Prisma.InputJsonValue;
+  }
+
+  /** Decrypt an AES-256-GCM secret envelope previously created by `encryptValue`. */
+  decryptValue(envelope: unknown): string {
+    this.ensureBootstrapKeys();
+    if (!envelope || !isEncryptedSecretEnvelope(envelope) || !this.encryptionKey) return '';
+    try {
+      return decryptSecret(envelope, this.encryptionKey);
+    } catch (err) {
+      this.logger.error(
+        `Failed to decrypt secret envelope: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return '';
+    }
   }
 
   private secretState(name: SecretKeyName): SecretStateDto {

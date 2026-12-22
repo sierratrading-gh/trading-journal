@@ -1,4 +1,4 @@
-import type { Side } from '@trading-journal/shared';
+import type { AssetClass, Side } from '@trading-journal/shared';
 
 /** A normalized execution produced by the row mapper, ready for persistence. */
 export interface ParsedExecution {
@@ -13,6 +13,8 @@ export interface ParsedExecution {
   execTimeUtc: string;
   /** Per-account dedup key: external id when present, else a synthesized composite. */
   dedupKey: string;
+  /** Optional asset class hint; non-futures symbols auto-register during import. */
+  assetClass?: AssetClass;
   /** Source-order sequence — feeds the engine's deterministic tie-break. */
   seq: number;
   rawRow: Record<string, string>;

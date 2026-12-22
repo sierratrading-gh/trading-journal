@@ -10,6 +10,7 @@ import {
 } from '@trading-journal/shared';
 import { ImportService } from './import.service';
 import { ImportTemplatesService } from './import-templates.service';
+import { isZipBuffer } from './parsers/xlsx-reader';
 import { AppException } from '../common/app-error';
 
 // @fastify/multipart augments the request with .parts(); narrow to what we use.
@@ -60,9 +61,15 @@ async function readMultipart(req: FastifyRequest): Promise<MultipartBody> {
   return out;
 }
 
-/** Reject binary files (e.g. a renamed PNG/PDF/ZIP) before attempting CSV parsing. */
-function assertTextCsvBuffer(buf: Buffer | undefined): asserts buf is Buffer {
-  if (!buf || buf.length === 0 || buf.subarray(0, 8192).includes(0)) {
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+
+/** Reject empty, oversized, or unrecognized binary files (allowing `.xlsx` ZIP workbooks). */
+function assertStatementBuffer(buf: Buffer | undefined): asserts buf is Buffer {
+  if (!buf || buf.length === 0 || buf.length > MAX_IMPORT_BYTES) {
+    throw AppException.of('error.import.noRows', {}, 400);
+  }
+  if (isZipBuffer(buf)) return;
+  if (buf.subarray(0, 8192).includes(0)) {
     throw AppException.of('error.import.noRows', {}, 400);
   }
 }
@@ -83,8 +90,8 @@ export class ImportController {
   @Post('preview')
   async preview(@Req() req: FastifyRequest): Promise<ImportPreviewDto> {
     const { fileBuffer, templateRaw } = await readMultipart(req);
-    assertTextCsvBuffer(fileBuffer);
-    return this.importService.preview(fileBuffer.toString('utf-8'), templateRaw);
+    assertStatementBuffer(fileBuffer);
+    return this.importService.preview(fileBuffer, templateRaw);
   }
 
   /**
@@ -95,7 +102,7 @@ export class ImportController {
   @Post()
   async upload(@Req() req: FastifyRequest): Promise<ImportBatchDto> {
     const { fileBuffer, filename, templateRaw, accounts } = await readMultipart(req);
-    assertTextCsvBuffer(fileBuffer);
+    assertStatementBuffer(fileBuffer);
 
     let template: ImportTemplate;
     try {
@@ -116,8 +123,8 @@ export class ImportController {
   @Post('accounts')
   async accounts(@Req() req: FastifyRequest): Promise<ImportAccountsDto> {
     const { fileBuffer, templateRaw } = await readMultipart(req);
-    assertTextCsvBuffer(fileBuffer);
-    return this.importService.previewAccounts(fileBuffer.toString('utf-8'), templateRaw);
+    assertStatementBuffer(fileBuffer);
+    return this.importService.previewAccounts(fileBuffer, templateRaw);
   }
 
   @Get()

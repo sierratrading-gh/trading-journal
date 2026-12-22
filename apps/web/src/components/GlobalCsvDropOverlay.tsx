@@ -5,12 +5,16 @@ import { useToast } from '../state/ToastContext';
 import { ImportWizard } from './ImportWizard';
 import styles from './GlobalCsvDropOverlay.module.css';
 
-const CSV_EXTENSION_RE = /\.(csv|txt|tsv)$/i;
+const CSV_EXTENSION_RE = /\.(csv|txt|tsv|xml|html|htm|xlsx)$/i;
 const HAS_EXTENSION_RE = /\.[^./\\]+$/;
 const CSV_MIME_TYPES = new Set([
   'text/csv',
   'text/plain',
   'text/tab-separated-values',
+  'text/xml',
+  'application/xml',
+  'text/html',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
 /**

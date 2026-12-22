@@ -103,24 +103,33 @@ export class LiveIngestService {
       return { ...result, paused: true };
     }
 
-    // Resolve instruments by root. Unknown roots are *skipped* (not fatal, unlike the
-    // CSV import which rejects the whole file) — they land at EOD once the user maps the
-    // symbol or adds the instrument. Invalid qty/price are dropped defensively.
+    // Resolve instruments by root. Non-futures fills (equity/option/crypto/forex)
+    // auto-register cleanly with pointValue=1; unknown futures roots are skipped so
+    // contract multipliers are never guessed silently.
     const rootMap = await this.instruments.loadRootMap();
     const unknown = new Set<string>();
-    const usable = fills.filter((f) => {
-      const root = extractRoot(f.contractSymbol);
-      if (!rootMap.has(root)) {
-        unknown.add(root);
-        result.skipped++;
-        return false;
-      }
+    const usable: NormalizedFill[] = [];
+    for (const f of fills) {
       if (!(f.qty > 0) || !Number.isFinite(f.price)) {
         result.skipped++;
-        return false;
+        continue;
       }
-      return true;
-    });
+      const isNonFutures = f.assetClass && f.assetClass !== 'futures';
+      const root = isNonFutures
+        ? f.contractSymbol.trim().toUpperCase()
+        : extractRoot(f.contractSymbol);
+      if (!rootMap.has(root)) {
+        if (isNonFutures && f.assetClass && f.assetClass !== 'futures') {
+          const created = await this.instruments.ensureNonFuturesInstrument(root, f.assetClass);
+          rootMap.set(created.symbolRoot, created);
+        } else {
+          unknown.add(root);
+          result.skipped++;
+          continue;
+        }
+      }
+      usable.push(f);
+    }
     result.unknownRoots = [...unknown];
     if (unknown.size > 0) {
       this.logger.warn(
@@ -206,12 +215,14 @@ export class LiveIngestService {
         continue;
       }
       const contractSymbol = f.contractSymbol.toUpperCase();
+      const rootKey =
+        f.assetClass && f.assetClass !== 'futures' ? contractSymbol : extractRoot(contractSymbol);
       const day = f.execTimeUtc.slice(0, 10);
       const batchId = await batchIdFor(f.accountIdentifier, day);
       rows.push({
         importBatchId: batchId,
         accountId,
-        instrumentId: rootMap.get(extractRoot(contractSymbol))!.id,
+        instrumentId: rootMap.get(rootKey)!.id,
         contractSymbol,
         side: f.side,
         qty: f.qty,

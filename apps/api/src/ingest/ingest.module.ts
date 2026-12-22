@@ -6,6 +6,7 @@ import { MarketDataModule } from '../market-data/market-data.module';
 import { ReconstructionModule } from '../reconstruction/reconstruction.module';
 import { DayTypeModule } from '../day-type/day-type.module';
 import { LiveModule } from '../live/live.module';
+import { BrokersModule } from '../brokers/brokers.module';
 import { ApiKeyGuard } from '../common/api-key.guard';
 import { IngestController } from './ingest.controller';
 import { IngestService } from './ingest.service';
@@ -19,6 +20,7 @@ import { IngestService } from './ingest.service';
     ReconstructionModule,
     DayTypeModule,
     LiveModule,
+    BrokersModule,
   ],
   controllers: [IngestController],
   providers: [IngestService, ApiKeyGuard],

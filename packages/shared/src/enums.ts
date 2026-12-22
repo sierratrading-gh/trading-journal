@@ -52,8 +52,32 @@ export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 export const PROVIDER_HEALTH_STATUSES = ['healthy', 'degraded', 'error'] as const;
 export type ProviderHealthStatus = (typeof PROVIDER_HEALTH_STATUSES)[number];
 
-/** Import source kind for CSV/TSV template imports. */
-export const IMPORT_SOURCES = ['sierra_csv'] as const;
+/** Asset class of a traded instrument. Futures default keeps existing CME multipliers strict. */
+export const ASSET_CLASSES = ['futures', 'equity', 'option', 'crypto', 'forex'] as const;
+export type AssetClass = (typeof ASSET_CLASSES)[number];
+
+/** Import source kind for statement/file imports. */
+export const IMPORT_SOURCES = [
+  'sierra_csv',
+  'ninjatrader_csv',
+  'tradovate_csv',
+  'topstepx_csv',
+  'tradingview_paper_csv',
+  'tradingview_strategy_csv',
+  'ibkr_activity_csv',
+  'ibkr_flex_csv',
+  'ibkr_flex_xml',
+  'thinkorswim_csv',
+  'mt4_html',
+  'mt5_deals',
+  'webull_csv',
+  'dastrader_csv',
+  'xtb_xlsx',
+  'hyperliquid_csv',
+  'tradezella_csv',
+  'tradervue_csv',
+  'generic_csv',
+] as const;
 export type ImportSource = (typeof IMPORT_SOURCES)[number];
 
 /** Supported UI locales. English ships; Spanish is wired and translation-ready. */

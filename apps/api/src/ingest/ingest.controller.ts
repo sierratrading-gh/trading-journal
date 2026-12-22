@@ -26,6 +26,7 @@ import {
   type BuiltinProviderId,
   type ConnectedProviderDto,
   type IngestBarsResultDto,
+  type IngestBrokerConnectionDto,
   type MarketDataRequestDto,
   type ProviderHealthStatus,
   type ProviderKind,
@@ -33,6 +34,7 @@ import {
   type ProviderRemoteConfigDto,
   type Resolution,
   type Side,
+  type UpdateBrokerConnectionStateDto,
 } from '@trading-journal/shared';
 import { AppConfigService } from '../config/app-config.service';
 import { ApiKeyGuard } from '../common/api-key.guard';
@@ -41,6 +43,7 @@ import { MarketDataService } from '../market-data/market-data.service';
 import { ProviderRegistryService, type ProviderDemandEvent } from '../market-data/provider-registry.service';
 import { IngestFillsBody } from '../live/live.controller';
 import { LiveIngestService, type IngestResult } from '../live/live-ingest.service';
+import { BrokersService } from '../brokers/brokers.service';
 import { IngestService } from './ingest.service';
 
 const ORDER_EVENT_STATUSES: readonly OrderEventStatus[] = [
@@ -154,6 +157,7 @@ export class IngestController {
     private readonly providers: ProviderRegistryService,
     private readonly liveIngest: LiveIngestService,
     private readonly config: AppConfigService,
+    private readonly brokers: BrokersService,
   ) {}
 
   /** Register or refresh an external provider's health & capabilities. */
@@ -225,5 +229,21 @@ export class IngestController {
     @Body() body: IngestOrderEventsBody,
   ): Promise<{ received: number; inserted: number; duplicatesSkipped: number; paused?: boolean }> {
     return this.liveIngest.ingestOrderEvents(body.source ?? 'provider', body.events);
+  }
+
+  /** Return enabled broker connections with decrypted credentials for the `broker-sync` provider. */
+  @Get('broker-connections')
+  listBrokerConnections(): Promise<IngestBrokerConnectionDto[]> {
+    return this.brokers.listEnabledForIngest();
+  }
+
+  /** Persist cursor, health status, and rotated tokens reported by `broker-sync`. */
+  @Post('broker-connections/:id/state')
+  async updateBrokerConnectionState(
+    @Param('id') id: string,
+    @Body() body: UpdateBrokerConnectionStateDto,
+  ): Promise<{ ok: true }> {
+    await this.brokers.updateStateFromIngest(id, body);
+    return { ok: true };
   }
 }

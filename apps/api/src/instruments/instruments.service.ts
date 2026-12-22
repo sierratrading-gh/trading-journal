@@ -221,6 +221,43 @@ export class InstrumentsService {
     return new Map(rows.map((r) => [r.symbolRoot, r]));
   }
 
+  /**
+   * Ensure a non-futures instrument exists for an imported or live-synced fill.
+   * Futures symbols remain strict (must be configured with explicit contract multipliers),
+   * while equity, option, crypto, and forex symbols auto-register cleanly with pointValue=1
+   * so multi-asset brokers and statements never silently drop fills.
+   */
+  async ensureNonFuturesInstrument(
+    symbolRootRaw: string,
+    assetClass: 'equity' | 'option' | 'crypto' | 'forex',
+    currency = 'USD',
+  ): Promise<Instrument> {
+    const symbolRoot = symbolRootRaw.trim().toUpperCase();
+    const existing = await this.prisma.instrument.findUnique({ where: { symbolRoot } });
+    if (existing) return existing;
+
+    const tickSize = assetClass === 'forex' ? 0.0001 : assetClass === 'crypto' ? 0.0001 : 0.01;
+    try {
+      return await this.prisma.instrument.create({
+        data: {
+          symbolRoot,
+          assetClass,
+          databentoDataset: 'EXTERNAL',
+          pointValue: 1,
+          tickSize,
+          currency: currency.trim().toUpperCase() || 'USD',
+          description: `Auto-registered ${assetClass} instrument`,
+        },
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) {
+        const race = await this.prisma.instrument.findUnique({ where: { symbolRoot } });
+        if (race) return race;
+      }
+      throw e;
+    }
+  }
+
   /** Resolve a full contract symbol (e.g. "ESM26") to its instrument + spec. */
   async resolveSpec(contractSymbol: string): Promise<ResolvedInstrument> {
     const root = extractRoot(contractSymbol);

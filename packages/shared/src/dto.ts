@@ -848,6 +848,16 @@ export interface ImportPreviewDto {
   errorCount: number;
   /** Required canonical fields whose mapped column is absent from the header. */
   missingColumns: Array<{ field: string; column: string }>;
+  /** Canonical format id when a known broker/statement format was auto-detected. */
+  detectedFormat?: string | null;
+  /** Human-readable label for the auto-detected format. */
+  detectedFormatLabel?: string | null;
+  /** Non-fatal warnings surfaced by the parser (e.g., skipped rows, trade-level reconstruction). */
+  warnings?: string[];
+  /** Number of non-fill/summary/unreadable rows skipped by the format parser. */
+  skippedRows?: number;
+  /** True when trade-level rows were reconstructed into synthetic entry/exit fills. */
+  reconstructedFromTrades?: boolean;
 }
 
 /** One account found in a dropped file, for the import account-selection step. */

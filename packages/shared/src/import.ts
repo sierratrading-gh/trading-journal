@@ -1,4 +1,4 @@
-import type { ImportSource } from './enums';
+import { IMPORT_SOURCES, type ImportSource } from './enums';
 
 /**
  * Canonical fields the importer needs per execution. Sierra's export
@@ -249,6 +249,12 @@ export function parseImportTemplate(input: unknown): ImportTemplate {
   const rawMapping = (t.mapping ?? {}) as Record<string, unknown>;
   const rawOptions = (t.options ?? {}) as Record<string, unknown>;
 
+  const rawSource = typeof t.source === 'string' ? t.source : 'sierra_csv';
+  const source: ImportSource = (IMPORT_SOURCES as readonly string[]).includes(rawSource)
+    ? (rawSource as ImportSource)
+    : 'sierra_csv';
+  const isAutoDetectedFormat = source !== 'sierra_csv' && source !== 'generic_csv';
+
   const mapping: ColumnMapping = {};
   for (const field of CANONICAL_FIELDS) {
     const col = rawMapping[field];
@@ -256,8 +262,10 @@ export function parseImportTemplate(input: unknown): ImportTemplate {
     if (typeof col !== 'string') return fail(`mapping.${field} must be a column name`);
     mapping[field] = col;
   }
-  for (const field of REQUIRED_CANONICAL_FIELDS) {
-    if (!mapping[field]) return fail(`required field "${field}" is unmapped`);
+  if (!isAutoDetectedFormat) {
+    for (const field of REQUIRED_CANONICAL_FIELDS) {
+      if (!mapping[field]) return fail(`required field "${field}" is unmapped`);
+    }
   }
 
   const delimiter = typeof rawOptions.delimiter === 'string' && rawOptions.delimiter ? rawOptions.delimiter : '\t';
@@ -274,7 +282,7 @@ export function parseImportTemplate(input: unknown): ImportTemplate {
 
   return {
     id: typeof t.id === 'string' ? t.id : 'custom',
-    source: 'sierra_csv',
+    source,
     name: typeof t.name === 'string' && t.name ? t.name : DEFAULT_SIERRA_TEMPLATE.name,
     mapping,
     options: {

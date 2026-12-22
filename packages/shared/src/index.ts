@@ -18,5 +18,6 @@ export * from './decisions';
 export * from './trade-quality';
 export * from './confidence';
 export * from './runtime-config';
+export * from './brokers';
 export * from './voice-replacements';
 export * from './tour';

@@ -27,6 +27,8 @@ import { AppException } from '../common/app-error';
 import { ImportTemplatesService } from './import-templates.service';
 import { parseCsv } from './csv-parser';
 import { mapRows } from './row-mapper';
+import { detectAndParseStatement, type AutoParsedStatement } from './parsers/format-registry';
+import { isZipBuffer } from './parsers/xlsx-reader';
 import type { ParsedExecution } from './types';
 
 /** Rows shown in the confirm-screen live preview. */
@@ -56,13 +58,82 @@ export class ImportService {
     private readonly annotations: AnnotationsService,
   ) {}
 
+  private buildAutoTemplate(detected: AutoParsedStatement, sourceTzOverride?: string): ImportTemplate {
+    return {
+      id: `auto-${detected.formatId}`,
+      source: detected.formatId,
+      name: detected.formatLabel,
+      mapping: {
+        execTime: 'auto',
+        account: 'auto',
+        contractSymbol: 'auto',
+        side: 'auto',
+        qty: 'auto',
+        price: 'auto',
+      },
+      options: {
+        sourceTimezone: sourceTzOverride || detected.defaultTimezone || 'UTC',
+        buyValues: ['Buy'],
+        sellValues: ['Sell'],
+        decimalSeparator: '.',
+        delimiter: ',',
+        stripThousands: true,
+        priceScale: 1,
+      },
+    };
+  }
+
   /**
-   * Parse a dropped file's header + first rows without committing it: suggest a
-   * mapping, then map the sample under the applied template (the user's override
-   * when provided, else the suggestion) so the UI can show a live preview and let
-   * the user confirm columns + source timezone before importing.
+   * Parse a dropped file's header + first rows without committing it: auto-detect
+   * known broker/statement formats first, otherwise suggest a column mapping, then
+   * map the sample under the applied template so the UI can show a live preview.
    */
-  async preview(content: string, templateRaw?: unknown): Promise<ImportPreviewDto> {
+  async preview(fileBuffer: Buffer, templateRaw?: unknown): Promise<ImportPreviewDto> {
+    const requestedTz =
+      templateRaw &&
+      typeof templateRaw === 'object' &&
+      'options' in templateRaw &&
+      typeof (templateRaw as { options?: { sourceTimezone?: unknown } }).options?.sourceTimezone === 'string'
+        ? (templateRaw as { options: { sourceTimezone: string } }).options.sourceTimezone
+        : undefined;
+    const requestedSource =
+      templateRaw && typeof templateRaw === 'object' && 'source' in templateRaw
+        ? String((templateRaw as { source?: unknown }).source ?? '')
+        : '';
+
+    const detected =
+      requestedSource === 'generic_csv'
+        ? null
+        : detectAndParseStatement(fileBuffer, { sourceTimezone: requestedTz });
+
+    if (detected) {
+      const autoTemplate = this.buildAutoTemplate(detected, requestedTz);
+      const mappedPreview: MappedPreviewRow[] = detected.executions.slice(0, PREVIEW_ROWS).map((e) => ({
+        account: e.accountIdentifier,
+        contractSymbol: e.contractSymbol,
+        symbolRoot: e.symbolRoot,
+        side: e.side,
+        qty: e.qty,
+        price: e.price,
+        execTimeUtc: e.execTimeUtc,
+      }));
+      return {
+        headers: detected.headers,
+        rowCountEstimate: detected.rowCountEstimate,
+        suggestedTemplate: autoTemplate,
+        appliedTemplate: autoTemplate,
+        mappedPreview,
+        errorCount: detected.errors.length,
+        missingColumns: [],
+        detectedFormat: detected.formatId,
+        detectedFormatLabel: detected.formatLabel,
+        warnings: detected.warnings,
+        skippedRows: detected.skippedRows,
+        reconstructedFromTrades: detected.reconstructedFromTrades,
+      };
+    }
+
+    const content = fileBuffer.toString('utf-8');
     const suggested = await this.templates.suggestFor(content);
     let applied = suggested;
     if (templateRaw !== undefined) {
@@ -102,21 +173,43 @@ export class ImportService {
    * real import (so counts match what would import), under the applied or suggested
    * template. Unlike `preview`, this sees the entire file, not a head slice.
    */
-  async previewAccounts(content: string, templateRaw?: unknown): Promise<ImportAccountsDto> {
-    const suggested = await this.templates.suggestFor(content);
-    let applied = suggested;
-    if (templateRaw !== undefined) {
-      try {
-        applied = this.templates.validate(templateRaw);
-      } catch {
-        applied = suggested;
+  async previewAccounts(fileBuffer: Buffer, templateRaw?: unknown): Promise<ImportAccountsDto> {
+    const requestedTz =
+      templateRaw &&
+      typeof templateRaw === 'object' &&
+      'options' in templateRaw &&
+      typeof (templateRaw as { options?: { sourceTimezone?: unknown } }).options?.sourceTimezone === 'string'
+        ? (templateRaw as { options: { sourceTimezone: string } }).options.sourceTimezone
+        : undefined;
+    const requestedSource =
+      templateRaw && typeof templateRaw === 'object' && 'source' in templateRaw
+        ? String((templateRaw as { source?: unknown }).source ?? '')
+        : '';
+
+    let executions: ParsedExecution[];
+    const detected =
+      requestedSource === 'generic_csv'
+        ? null
+        : detectAndParseStatement(fileBuffer, { sourceTimezone: requestedTz });
+    if (detected) {
+      executions = detected.executions;
+    } else {
+      const content = fileBuffer.toString('utf-8');
+      const suggested = await this.templates.suggestFor(content);
+      let applied = suggested;
+      if (templateRaw !== undefined) {
+        try {
+          applied = this.templates.validate(templateRaw);
+        } catch {
+          applied = suggested;
+        }
       }
+      const csv = parseCsv(content, applied.options.delimiter);
+      executions = mapRows(csv, applied).executions;
     }
 
-    const csv = parseCsv(content, applied.options.delimiter);
-    const mapped = mapRows(csv, applied);
     const byAccount = new Map<string, { fillCount: number; symbols: Set<string> }>();
-    for (const e of mapped.executions) {
+    for (const e of executions) {
       let agg = byAccount.get(e.accountIdentifier);
       if (!agg) {
         agg = { fillCount: 0, symbols: new Set() };
@@ -164,9 +257,10 @@ export class ImportService {
       });
     }
 
-    const content = fileBuffer.toString('utf-8');
-    await this.templates.rememberFor(content, template);
-    this.queue.enqueue(() => this.runPipeline(batch.id, content, template, accounts));
+    if (!isZipBuffer(fileBuffer) && (template.source === 'sierra_csv' || template.source === 'generic_csv')) {
+      await this.templates.rememberFor(fileBuffer.toString('utf-8'), template);
+    }
+    this.queue.enqueue(() => this.runPipeline(batch.id, fileBuffer, template, accounts));
     return this.toDto(batch, batch.job, []);
   }
 
@@ -232,7 +326,7 @@ export class ImportService {
    */
   private async runPipeline(
     batchId: string,
-    content: string,
+    fileBuffer: Buffer,
     template: ImportTemplate,
     accounts?: string[],
   ): Promise<void> {
@@ -245,20 +339,29 @@ export class ImportService {
       await this.prisma.importBatch.update({ where: { id: batchId }, data: { status: 'processing' } });
       this.emit(batchId, jobId, 'processing');
 
-      const csv = parseCsv(content, template.options.delimiter);
-      const mapped = mapRows(csv, template);
-
-      if (mapped.missingColumns.length > 0) {
-        const first = mapped.missingColumns[0]!;
-        throw AppException.of('error.import.unmappedRequiredField', { field: first.field }, 422);
+      let parsedExecutions: ParsedExecution[];
+      const detected =
+        template.source === 'generic_csv'
+          ? null
+          : detectAndParseStatement(fileBuffer, { sourceTimezone: template.options.sourceTimezone });
+      if (detected) {
+        parsedExecutions = detected.executions;
+      } else {
+        const csv = parseCsv(fileBuffer.toString('utf-8'), template.options.delimiter);
+        const mapped = mapRows(csv, template);
+        if (mapped.missingColumns.length > 0) {
+          const first = mapped.missingColumns[0]!;
+          throw AppException.of('error.import.unmappedRequiredField', { field: first.field }, 422);
+        }
+        parsedExecutions = mapped.executions;
       }
 
       // Account selection: keep only the chosen accounts. `undefined` = no filter
       // (import every account, back-compat); an explicit list imports only those.
       const includeSet = accounts ? new Set(accounts) : null;
       const executions = includeSet
-        ? mapped.executions.filter((e) => includeSet.has(e.accountIdentifier))
-        : mapped.executions;
+        ? parsedExecutions.filter((e) => includeSet.has(e.accountIdentifier))
+        : parsedExecutions;
 
       if (executions.length === 0) {
         const message = appMessage('import.empty', {});
@@ -268,7 +371,7 @@ export class ImportService {
 
       await this.jobs.setProgress(jobId, 20);
 
-      const { inserted, duplicatesSkipped, accountIds } = await this.persist(batchId, executions);
+      const { inserted, duplicatesSkipped, accountIds } = await this.persist(batchId, executions, template.source);
       await this.prisma.importBatch.update({
         where: { id: batchId },
         data: { rowCount: executions.length },
@@ -338,8 +441,8 @@ export class ImportService {
     this.emit(batchId, jobId, 'ready', message);
   }
 
-  /** Upsert accounts, resolve instruments, insert executions with dedup. */
-  private async persist(batchId: string, parsed: ParsedExecution[]): Promise<PersistResult> {
+  /** Upsert accounts, resolve instruments (auto-registering non-futures), insert executions with dedup. */
+  private async persist(batchId: string, parsed: ParsedExecution[], sourceLabel = 'sierra_csv'): Promise<PersistResult> {
     const identifiers = [...new Set(parsed.map((p) => p.accountIdentifier))];
     // Newly discovered accounts attach to the default commission profile (if one is
     // set) so their trades pick up rates immediately; re-imported accounts keep
@@ -352,16 +455,25 @@ export class ImportService {
     for (const identifier of identifiers) {
       const account = await this.prisma.account.upsert({
         where: { identifier },
-        create: { identifier, sourceLabel: 'sierra_csv', commissionProfileId: defaultProfile?.id ?? null },
+        create: { identifier, sourceLabel, commissionProfileId: defaultProfile?.id ?? null },
         update: {},
       });
       accountByIdentifier.set(identifier, account.id);
     }
 
     const rootMap = await this.instruments.loadRootMap();
-    const unknownRoots = [...new Set(parsed.map((p) => p.symbolRoot).filter((r) => !rootMap.has(r)))];
-    if (unknownRoots.length > 0) {
-      throw AppException.of('error.instrument.unknownSymbol', { symbol: unknownRoots.join(', ') }, 422);
+    const unknownFutures: string[] = [];
+    for (const p of parsed) {
+      if (rootMap.has(p.symbolRoot)) continue;
+      if (p.assetClass && p.assetClass !== 'futures') {
+        const created = await this.instruments.ensureNonFuturesInstrument(p.symbolRoot, p.assetClass);
+        rootMap.set(created.symbolRoot, created);
+      } else if (!unknownFutures.includes(p.symbolRoot)) {
+        unknownFutures.push(p.symbolRoot);
+      }
+    }
+    if (unknownFutures.length > 0) {
+      throw AppException.of('error.instrument.unknownSymbol', { symbol: unknownFutures.join(', ') }, 422);
     }
 
     // Record the raw→canonical symbol mapping (the download-once unit, reviewable in

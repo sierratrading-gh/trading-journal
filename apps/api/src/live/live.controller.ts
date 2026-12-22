@@ -12,7 +12,13 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-import { INGEST_FILL_MODES, type IngestFillMode, type Side } from '@trading-journal/shared';
+import {
+  ASSET_CLASSES,
+  INGEST_FILL_MODES,
+  type AssetClass,
+  type IngestFillMode,
+  type Side,
+} from '@trading-journal/shared';
 import { ApiKeyGuard } from '../common/api-key.guard';
 import type { NormalizedFill } from '../common/fills';
 import { LiveIngestService, type IngestResult } from './live-ingest.service';
@@ -28,6 +34,7 @@ export class FillBody implements NormalizedFill {
   @IsOptional() @IsString() @MaxLength(128) orderId?: string;
   @IsOptional() @IsString() @MaxLength(128) fillId?: string;
   @IsOptional() @IsString() @MaxLength(128) externalId?: string;
+  @IsOptional() @IsIn([...ASSET_CLASSES]) assetClass?: AssetClass;
   @IsOptional() @IsNumber() seq?: number;
 }
 

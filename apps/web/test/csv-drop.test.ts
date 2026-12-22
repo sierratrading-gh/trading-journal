@@ -44,7 +44,9 @@ describe('GlobalCsvDropOverlay file filtering', () => {
     expect(isSupportedCsvFile(makeFile('trades.tsv'))).toBe(true);
     expect(isSupportedCsvFile(makeFile('export', 'text/csv'))).toBe(true);
     expect(isSupportedCsvFile(makeFile('workbook.xls', 'application/vnd.ms-excel'))).toBe(false);
-    expect(isSupportedCsvFile(makeFile('workbook.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))).toBe(false);
+    expect(isSupportedCsvFile(makeFile('workbook.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))).toBe(true);
+    expect(isSupportedCsvFile(makeFile('flex.xml', 'application/xml'))).toBe(true);
+    expect(isSupportedCsvFile(makeFile('statement.html', 'text/html'))).toBe(true);
     expect(isSupportedCsvFile(makeFile('report.pdf', 'application/pdf'))).toBe(false);
     expect(isSupportedCsvFile(makeFile('chart.png', 'image/png'))).toBe(false);
     expect(isSupportedCsvFile(makeFile('archive.zip', 'application/zip'))).toBe(false);

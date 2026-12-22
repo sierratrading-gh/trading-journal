@@ -278,7 +278,7 @@ export function ImportWizard({
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values"
+          accept=".csv,.txt,.tsv,.xml,.html,.htm,.xlsx,text/csv,text/plain,text/tab-separated-values,text/xml,application/xml,text/html,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           hidden
           onChange={(e) => onFiles(e.target.files)}
         />
@@ -355,15 +355,25 @@ export function ImportWizard({
         )}
       </div>
 
+      {preview.warnings && preview.warnings.length > 0 && (
+        <div className="subtle" role="status" style={{ fontSize: '0.82rem' }}>
+          {preview.warnings.join(' ')}
+        </div>
+      )}
+
       {!showFullConfig ? (
         <div className={styles.quickSummary}>
           <div className={styles.quickSummaryMeta}>
-            <span className="badge badge-success">
-              {t('imports.quick.fieldsMatched', {
-                matched: mappedRequiredCount,
-                total: REQUIRED_CANONICAL_FIELDS.length,
-              })}
-            </span>
+            {preview.detectedFormatLabel ? (
+              <span className="badge badge-success">{preview.detectedFormatLabel}</span>
+            ) : (
+              <span className="badge badge-success">
+                {t('imports.quick.fieldsMatched', {
+                  matched: mappedRequiredCount,
+                  total: REQUIRED_CANONICAL_FIELDS.length,
+                })}
+              </span>
+            )}
             <span className="subtle">{options.sourceTimezone}</span>
             {(options.priceScale ?? 1) !== 1 && (
               <span className="subtle">÷{options.priceScale}</span>
